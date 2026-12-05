@@ -1,1 +1,0 @@
-/data/data/com.termux/files/usr/bin/c++ -O2 -g -DNDEBUG -Xlinker --dependency-file=CMakeFiles/ascii_prototype.dir/link.d CMakeFiles/ascii_prototype.dir/examples/prototype_001/main.cpp.o -o ascii_prototype
