@@ -1,0 +1,3 @@
+/data/data/com.termux/files/home/ASCII-Engine/build/CMakeFiles/ascii_prototype.dir
+/data/data/com.termux/files/home/ASCII-Engine/build/CMakeFiles/edit_cache.dir
+/data/data/com.termux/files/home/ASCII-Engine/build/CMakeFiles/rebuild_cache.dir
