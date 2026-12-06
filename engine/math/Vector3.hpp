@@ -20,8 +20,27 @@ struct Vector3 {
         return {x - v.x, y - v.y, z - v.z};
     }
 
+    Vector3 operator-() const {
+        return {-x, -y, -z};
+    }
+
     Vector3 operator*(float s) const {
         return {x * s, y * s, z * s};
+    }
+
+    Vector3& operator+=(const Vector3& v) {
+        x += v.x; y += v.y; z += v.z;
+        return *this;
+    }
+
+    Vector3& operator-=(const Vector3& v) {
+        x -= v.x; y -= v.y; z -= v.z;
+        return *this;
+    }
+
+    // Producto componente a componente (util para colores).
+    Vector3 mul(const Vector3& v) const {
+        return {x * v.x, y * v.y, z * v.z};
     }
 
     float length() const {

@@ -1,0 +1,523 @@
+// Android: NativeActivity + OpenGL ES 2.0, sin codigo Java.
+#include <EGL/egl.h>
+#include <GLES2/gl2.h>
+#include <android/asset_manager.h>
+#include <android/log.h>
+#include <android_native_app_glue.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstddef>
+#include <string>
+#include <vector>
+
+#include "core/Engine.hpp"
+
+using namespace ASCIIEngine;
+
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "ASCIIEngine", __VA_ARGS__)
+
+namespace {
+
+class AssetFileSystem : public FileSystem {
+public:
+    explicit AssetFileSystem(AAssetManager* m) : manager_(m) {}
+
+    bool read(const std::string& path, std::string& out) const override {
+        AAsset* asset = AAssetManager_open(manager_, path.c_str(), AASSET_MODE_STREAMING);
+
+        if (!asset)
+            return false;
+
+        out.clear();
+        char buffer[4096];
+        int n;
+
+        while ((n = AAsset_read(asset, buffer, sizeof(buffer))) > 0)
+            out.append(buffer, static_cast<size_t>(n));
+
+        AAsset_close(asset);
+        return n == 0;
+    }
+
+private:
+    AAssetManager* manager_;
+};
+
+struct Button {
+    const char* label;
+    float x, y;       // centro, fraccion de la pantalla
+    float radius;     // fraccion del alto
+    bool InputState::*action;
+    Pixel color;
+};
+
+const Button BUTTONS[] = {
+    {"FUEGO", 0.88f, 0.66f, 0.13f, &InputState::fire,  {255, 80, 60}},
+    {"SALTO", 0.76f, 0.84f, 0.11f, &InputState::jump,  {90, 255, 130}},
+    {"DASH",  0.64f, 0.88f, 0.10f, &InputState::dash,  {70, 220, 255}},
+    {"BAJA",  0.93f, 0.43f, 0.09f, &InputState::slide, {200, 140, 255}},
+    {"ARMA",  0.91f, 0.19f, 0.09f, &InputState::swap,  {255, 210, 80}},
+};
+constexpr int BUTTON_COUNT = sizeof(BUTTONS) / sizeof(BUTTONS[0]);
+
+enum class Role { None, Move, Look, Button };
+
+struct Touch {
+    Role role = Role::None;
+    int button = -1;
+    float startX = 0, startY = 0, x = 0, y = 0;
+};
+
+struct Vertex {
+    float x, y, u, v;
+    uint8_t fg[4];
+    uint8_t bg[4];
+};
+
+struct App {
+    android_app* android = nullptr;
+    EGLDisplay display = EGL_NO_DISPLAY;
+    EGLSurface surface = EGL_NO_SURFACE;
+    EGLContext context = EGL_NO_CONTEXT;
+    int width = 0, height = 0;
+    bool focused = false;
+
+    GLuint program = 0, texture = 0, buffer = 0;
+    GLint sizeLocation = -1;
+    std::vector<Vertex> vertices;
+
+    Engine engine;
+    bool engineReady = false;
+
+    Touch touches[10];
+    float turn = 0, lookUp = 0;
+    bool latched[BUTTON_COUNT] = {};   // toques mas cortos que un cuadro
+};
+
+GLuint compile(GLenum type, const char* source) {
+    GLuint shader = glCreateShader(type);
+    glShaderSource(shader, 1, &source, nullptr);
+    glCompileShader(shader);
+
+    GLint ok = 0;
+    glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+
+    if (!ok) {
+        char log[512];
+        glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
+        LOGE("shader: %s", log);
+    }
+
+    return shader;
+}
+
+void createResources(App& app) {
+    const char* vs =
+        "attribute vec2 aPos; attribute vec2 aUv;\n"
+        "attribute vec4 aFg; attribute vec4 aBg;\n"
+        "uniform vec2 uSize;\n"
+        "varying vec2 vUv; varying vec3 vFg; varying vec3 vBg;\n"
+        "void main() {\n"
+        "  vUv = aUv; vFg = aFg.rgb; vBg = aBg.rgb;\n"
+        "  gl_Position = vec4(aPos.x / uSize.x * 2.0 - 1.0,\n"
+        "                     1.0 - aPos.y / uSize.y * 2.0, 0.0, 1.0);\n"
+        "}\n";
+    const char* fs =
+        "precision mediump float;\n"
+        "uniform sampler2D uAtlas;\n"
+        "varying vec2 vUv; varying vec3 vFg; varying vec3 vBg;\n"
+        "void main() {\n"
+        "  float a = texture2D(uAtlas, vUv).a;\n"
+        "  gl_FragColor = vec4(mix(vBg, vFg, a), 1.0);\n"
+        "}\n";
+
+    app.program = glCreateProgram();
+    glAttachShader(app.program, compile(GL_VERTEX_SHADER, vs));
+    glAttachShader(app.program, compile(GL_FRAGMENT_SHADER, fs));
+    glBindAttribLocation(app.program, 0, "aPos");
+    glBindAttribLocation(app.program, 1, "aUv");
+    glBindAttribLocation(app.program, 2, "aFg");
+    glBindAttribLocation(app.program, 3, "aBg");
+    glLinkProgram(app.program);
+    app.sizeLocation = glGetUniformLocation(app.program, "uSize");
+
+    const FontLibrary& fonts = app.engine.fonts();
+    std::vector<uint8_t> atlas = fonts.buildAtlas();
+
+    glGenTextures(1, &app.texture);
+    glBindTexture(GL_TEXTURE_2D, app.texture);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_ALPHA, fonts.atlasWidth(), fonts.atlasHeight(), 0,
+                 GL_ALPHA, GL_UNSIGNED_BYTE, atlas.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+    glGenBuffers(1, &app.buffer);
+}
+
+void resizeEngine(App& app) {
+    // 40 filas; las columnas siguen la forma de la pantalla.
+    float aspect = static_cast<float>(app.width) / std::max(1, app.height);
+    int rows = 40;
+    int cols = static_cast<int>(rows * GLYPH_H * aspect / GLYPH_W + 0.5f);
+    app.engine.resize(cols, rows, aspect);
+}
+
+bool initDisplay(App& app) {
+    app.display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    eglInitialize(app.display, nullptr, nullptr);
+
+    const EGLint attributes[] = {
+        EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+        EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
+        EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8,
+        EGL_NONE
+    };
+    EGLConfig config;
+    EGLint count = 0;
+
+    if (!eglChooseConfig(app.display, attributes, &config, 1, &count) || count < 1)
+        return false;
+
+    EGLint format = 0;
+    eglGetConfigAttrib(app.display, config, EGL_NATIVE_VISUAL_ID, &format);
+    ANativeWindow_setBuffersGeometry(app.android->window, 0, 0, format);
+
+    const EGLint contextAttributes[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
+    app.surface = eglCreateWindowSurface(app.display, config, app.android->window, nullptr);
+    app.context = eglCreateContext(app.display, config, EGL_NO_CONTEXT, contextAttributes);
+
+    if (!eglMakeCurrent(app.display, app.surface, app.surface, app.context))
+        return false;
+
+    app.width = app.height = 0;
+
+    if (app.engineReady)
+        createResources(app);
+
+    return true;
+}
+
+void closeDisplay(App& app) {
+    if (app.display != EGL_NO_DISPLAY) {
+        eglMakeCurrent(app.display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+
+        if (app.context != EGL_NO_CONTEXT)
+            eglDestroyContext(app.display, app.context);
+
+        if (app.surface != EGL_NO_SURFACE)
+            eglDestroySurface(app.display, app.surface);
+
+        eglTerminate(app.display);
+    }
+
+    // Los objetos GL mueren con el contexto.
+    app.display = EGL_NO_DISPLAY;
+    app.surface = EGL_NO_SURFACE;
+    app.context = EGL_NO_CONTEXT;
+    app.program = app.texture = app.buffer = 0;
+}
+
+void drawControls(App& app, CellBuffer& cells) {
+    const FontLibrary& fonts = app.engine.fonts();
+    const float aspect = static_cast<float>(app.width) / std::max(1, app.height);
+
+    for (int i = 0; i < BUTTON_COUNT; ++i) {
+        const Button& b = BUTTONS[i];
+        int cx = static_cast<int>(b.x * cells.cols);
+        int cy = static_cast<int>(b.y * cells.rows);
+
+        for (int a = 0; a < 20; ++a) {
+            float t = a * 6.2831853f / 20.0f;
+            int x = cx + static_cast<int>(std::lround(std::cos(t) * b.radius * cells.cols / aspect));
+            int y = cy + static_cast<int>(std::lround(std::sin(t) * b.radius * cells.rows));
+            cells.put(x, y, fonts.textGlyph(0, 'o'), b.color);
+        }
+
+        std::string label = b.label;
+        cells.print(fonts, 0, cx - static_cast<int>(label.size()) / 2, cy, label, b.color);
+    }
+
+    for (const Touch& t : app.touches) {
+        if (t.role != Role::Move)
+            continue;
+
+        cells.put(static_cast<int>(t.startX / app.width * cells.cols),
+                  static_cast<int>(t.startY / app.height * cells.rows),
+                  fonts.textGlyph(0, '+'), {255, 255, 255});
+        cells.put(static_cast<int>(t.x / app.width * cells.cols),
+                  static_cast<int>(t.y / app.height * cells.rows),
+                  fonts.textGlyph(0, '@'), {255, 255, 255});
+    }
+}
+
+InputState readInput(App& app) {
+    InputState in;
+    float stick = std::max(1.0f, app.height * 0.13f);
+
+    for (const Touch& t : app.touches) {
+        if (t.role == Role::Move) {
+            float x = (t.x - t.startX) / stick;
+            float y = (t.startY - t.y) / stick;
+            float length = std::sqrt(x * x + y * y);
+
+            if (length > 1.0f) {
+                x /= length;
+                y /= length;
+            }
+
+            in.moveX = x;
+            in.moveY = y;
+        } else if (t.role == Role::Button) {
+            in.*(BUTTONS[t.button].action) = true;
+        }
+    }
+
+    for (int i = 0; i < BUTTON_COUNT; ++i) {
+        if (app.latched[i])
+            in.*(BUTTONS[i].action) = true;
+
+        app.latched[i] = false;
+    }
+
+    in.turn = app.turn;
+    in.lookUp = app.lookUp;
+    app.turn = app.lookUp = 0;
+    return in;
+}
+
+void touchDown(App& app, Touch& t, float x, float y) {
+    t = Touch{};
+    t.startX = t.x = x;
+    t.startY = t.y = y;
+
+    for (int i = 0; i < BUTTON_COUNT; ++i) {
+        float dx = x - BUTTONS[i].x * app.width;
+        float dy = y - BUTTONS[i].y * app.height;
+        float r = BUTTONS[i].radius * app.height * 1.15f;
+
+        if (dx * dx + dy * dy <= r * r) {
+            t.role = Role::Button;
+            t.button = i;
+            app.latched[i] = true;
+            return;
+        }
+    }
+
+    t.role = x < app.width * 0.45f ? Role::Move : Role::Look;
+}
+
+int32_t onInput(android_app* android, AInputEvent* event) {
+    App& app = *static_cast<App*>(android->userData);
+
+    if (AInputEvent_getType(event) != AINPUT_EVENT_TYPE_MOTION || app.width == 0)
+        return 0;
+
+    int32_t action = AMotionEvent_getAction(event);
+    int32_t masked = action & AMOTION_EVENT_ACTION_MASK;
+    size_t index = static_cast<size_t>((action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >>
+                                       AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT);
+
+    auto slot = [&](size_t i) -> Touch* {
+        int32_t id = AMotionEvent_getPointerId(event, i);
+        return id >= 0 && id < 10 ? &app.touches[id] : nullptr;
+    };
+
+    if (masked == AMOTION_EVENT_ACTION_DOWN || masked == AMOTION_EVENT_ACTION_POINTER_DOWN) {
+        if (Touch* t = slot(index))
+            touchDown(app, *t, AMotionEvent_getX(event, index), AMotionEvent_getY(event, index));
+    } else if (masked == AMOTION_EVENT_ACTION_UP || masked == AMOTION_EVENT_ACTION_POINTER_UP) {
+        if (Touch* t = slot(index))
+            *t = Touch{};
+    } else if (masked == AMOTION_EVENT_ACTION_CANCEL) {
+        for (Touch& t : app.touches)
+            t = Touch{};
+    } else if (masked == AMOTION_EVENT_ACTION_MOVE) {
+        for (size_t i = 0; i < AMotionEvent_getPointerCount(event); ++i) {
+            Touch* t = slot(i);
+
+            if (!t || t->role == Role::None)
+                continue;
+
+            float x = AMotionEvent_getX(event, i);
+            float y = AMotionEvent_getY(event, i);
+
+            // Arrastrar sobre FUEGO tambien apunta.
+            if (t->role == Role::Look ||
+                (t->role == Role::Button && BUTTONS[t->button].action == &InputState::fire)) {
+                app.turn += (x - t->x) / app.width * 3.8f;
+                app.lookUp -= (y - t->y) / app.height * 2.2f;
+            }
+
+            t->x = x;
+            t->y = y;
+        }
+    }
+
+    return 1;
+}
+
+void onCommand(android_app* android, int32_t command) {
+    App& app = *static_cast<App*>(android->userData);
+
+    switch (command) {
+    case APP_CMD_INIT_WINDOW:
+        if (android->window && !initDisplay(app))
+            LOGE("no se pudo iniciar OpenGL ES");
+        break;
+    case APP_CMD_TERM_WINDOW:
+        closeDisplay(app);
+        break;
+    case APP_CMD_GAINED_FOCUS:
+        app.focused = true;
+        break;
+    case APP_CMD_LOST_FOCUS:
+        app.focused = false;
+        for (Touch& t : app.touches)
+            t = Touch{};
+        break;
+    default:
+        break;
+    }
+}
+
+void drawFrame(App& app) {
+    EGLint width = 0, height = 0;
+    eglQuerySurface(app.display, app.surface, EGL_WIDTH, &width);
+    eglQuerySurface(app.display, app.surface, EGL_HEIGHT, &height);
+
+    if (width != app.width || height != app.height) {
+        app.width = width;
+        app.height = height;
+
+        if (app.engineReady)
+            resizeEngine(app);
+    }
+
+    glViewport(0, 0, width, height);
+
+    if (!app.engineReady) {
+        glClearColor(0.5f, 0.0f, 0.0f, 1.0f);   // rojo: revisa logcat
+        glClear(GL_COLOR_BUFFER_BIT);
+        eglSwapBuffers(app.display, app.surface);
+        return;
+    }
+
+    app.engine.render();
+    CellBuffer& cells = app.engine.cells();
+    drawControls(app, cells);
+
+    const FontLibrary& fonts = app.engine.fonts();
+    const float du = static_cast<float>(GLYPH_W) / fonts.atlasWidth();
+    const float dv = static_cast<float>(GLYPH_H) / fonts.atlasHeight();
+
+    app.vertices.clear();
+
+    for (int y = 0; y < cells.rows; ++y) {
+        for (int x = 0; x < cells.cols; ++x) {
+            const Cell& c = cells.cells[y * cells.cols + x];
+            float x0 = x * GLYPH_W, y0 = y * GLYPH_H;
+            float x1 = x0 + GLYPH_W, y1 = y0 + GLYPH_H;
+            float u0 = (c.glyph % ATLAS_COLUMNS) * du;
+            float v0 = (c.glyph / ATLAS_COLUMNS) * dv;
+            float u1 = u0 + du, v1 = v0 + dv;
+
+            Vertex q[4] = {
+                {x0, y0, u0, v0, {c.fg.r, c.fg.g, c.fg.b, 255}, {c.bg.r, c.bg.g, c.bg.b, 255}},
+                {x1, y0, u1, v0, {c.fg.r, c.fg.g, c.fg.b, 255}, {c.bg.r, c.bg.g, c.bg.b, 255}},
+                {x1, y1, u1, v1, {c.fg.r, c.fg.g, c.fg.b, 255}, {c.bg.r, c.bg.g, c.bg.b, 255}},
+                {x0, y1, u0, v1, {c.fg.r, c.fg.g, c.fg.b, 255}, {c.bg.r, c.bg.g, c.bg.b, 255}},
+            };
+
+            for (int i : {0, 1, 2, 0, 2, 3})
+                app.vertices.push_back(q[i]);
+        }
+    }
+
+    glUseProgram(app.program);
+    glUniform2f(app.sizeLocation, static_cast<float>(cells.cols * GLYPH_W),
+                static_cast<float>(cells.rows * GLYPH_H));
+    glBindTexture(GL_TEXTURE_2D, app.texture);
+    glBindBuffer(GL_ARRAY_BUFFER, app.buffer);
+    glBufferData(GL_ARRAY_BUFFER, app.vertices.size() * sizeof(Vertex),
+                 app.vertices.data(), GL_STREAM_DRAW);
+
+    for (GLuint i = 0; i < 4; ++i)
+        glEnableVertexAttribArray(i);
+
+    auto offset = [](size_t n) { return reinterpret_cast<const void*>(n); };
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), offset(offsetof(Vertex, x)));
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), offset(offsetof(Vertex, u)));
+    glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Vertex), offset(offsetof(Vertex, fg)));
+    glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Vertex), offset(offsetof(Vertex, bg)));
+    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(app.vertices.size()));
+
+    eglSwapBuffers(app.display, app.surface);
+}
+
+}
+
+void android_main(android_app* android) {
+    App app;
+    app.android = android;
+    android->userData = &app;
+    android->onAppCmd = onCommand;
+    android->onInputEvent = onInput;
+
+    ANativeActivity_setWindowFlags(android->activity,
+                                   AWINDOW_FLAG_FULLSCREEN | AWINDOW_FLAG_KEEP_SCREEN_ON, 0);
+
+    // Archivos en Android/data/<app>/files/assets reemplazan a los del APK.
+    const char* external = android->activity->externalDataPath;
+    DirectoryFileSystem user(std::string(external ? external : "/nonexistent") + "/assets");
+    AssetFileSystem packaged(android->activity->assetManager);
+    OverlayFileSystem files;
+    files.add(&user);
+    files.add(&packaged);
+
+    EngineConfig config;
+    config.samples = 2;
+    std::string error;
+    app.engineReady = app.engine.init(files, config, error);
+
+    if (!app.engineReady)
+        LOGE("%s", error.c_str());
+
+    auto last = std::chrono::steady_clock::now();
+
+    while (true) {
+        int events = 0;
+        android_poll_source* source = nullptr;
+        bool active = app.focused && app.display != EGL_NO_DISPLAY;
+
+        // Sin foco se espera sin gastar bateria.
+        while (ALooper_pollOnce(active ? 0 : -1, nullptr, &events,
+                                reinterpret_cast<void**>(&source)) >= 0) {
+            if (source)
+                source->process(android, source);
+
+            if (android->destroyRequested) {
+                closeDisplay(app);
+                return;
+            }
+
+            active = app.focused && app.display != EGL_NO_DISPLAY;
+        }
+
+        auto now = std::chrono::steady_clock::now();
+        float dt = std::chrono::duration<float>(now - last).count();
+        last = now;
+
+        if (!active)
+            continue;
+
+        if (app.engineReady)
+            app.engine.update(readInput(app), std::min(dt, 0.05f));
+
+        drawFrame(app);
+    }
+}

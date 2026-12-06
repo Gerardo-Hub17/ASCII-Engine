@@ -1,6 +1,6 @@
 # ASCII Engine Architecture
 
-Version: 0.1
+Version: 0.2
 
 ## 1. Core
 
@@ -74,3 +74,12 @@ from the engine core.
 
 No platform API should be required
 by scene or math modules.
+
+## 8. Estructura (v0.2)
+
+    engine/assets    FileSystem (carpeta, empaquetado, capas), cargadores OBJ/MTL/.aemap
+    engine/renderer  Rasterizer -> Framebuffer -> GlyphRenderer -> CellBuffer
+    engine/core      Engine (une todo), Input
+    game/            Logica del shooter (no conoce plataformas)
+    platform/        terminal, wii (GX), android (GLES2): solo dibujan CellBuffer y leen controles
+    tools/           make_font.py, embed.sh

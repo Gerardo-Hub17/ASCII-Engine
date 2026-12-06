@@ -1,0 +1,389 @@
+// Nintendo Wii: GX dibuja las celdas como cuadrados texturizados.
+#include <fat.h>
+#include <gccore.h>
+#include <malloc.h>
+#include <ogc/conf.h>
+#include <ogc/lwp_watchdog.h>
+#include <wiiuse/wpad.h>
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+
+#include "assets/EmbeddedFileSystem.hpp"
+#include "core/Engine.hpp"
+
+using namespace ASCIIEngine;
+
+extern const EmbeddedFile gEmbeddedFiles[];
+extern const unsigned int gEmbeddedFileCount;
+
+namespace {
+
+constexpr u32 FIFO_SIZE = 256 * 1024;
+
+GXRModeObj* video = nullptr;
+void* xfb[2] = {nullptr, nullptr};
+int currentXfb = 0;
+GXTexObj atlasTexture;
+int atlasW = 0, atlasH = 0;
+volatile bool running = true;
+
+void onReset(u32, void*) { running = false; }
+
+void initVideo() {
+    VIDEO_Init();
+    video = VIDEO_GetPreferredMode(nullptr);
+
+    for (int i = 0; i < 2; ++i)
+        xfb[i] = MEM_K0_TO_K1(SYS_AllocateFramebuffer(video));
+
+    VIDEO_Configure(video);
+    VIDEO_SetNextFramebuffer(xfb[0]);
+    VIDEO_SetBlack(FALSE);
+    VIDEO_Flush();
+    VIDEO_WaitVSync();
+
+    if (video->viTVMode & VI_NON_INTERLACE)
+        VIDEO_WaitVSync();
+}
+
+void initGX() {
+    void* fifo = memalign(32, FIFO_SIZE);
+    std::memset(fifo, 0, FIFO_SIZE);
+    GX_Init(fifo, FIFO_SIZE);
+
+    GXColor black = {0, 0, 0, 255};
+    GX_SetCopyClear(black, GX_MAX_Z24);
+    GX_SetViewport(0, 0, video->fbWidth, video->efbHeight, 0, 1);
+
+    f32 yScale = GX_GetYScaleFactor(video->efbHeight, video->xfbHeight);
+    u32 xfbHeight = GX_SetDispCopyYScale(yScale);
+    GX_SetScissor(0, 0, video->fbWidth, video->efbHeight);
+    GX_SetDispCopySrc(0, 0, video->fbWidth, video->efbHeight);
+    GX_SetDispCopyDst(video->fbWidth, xfbHeight);
+    GX_SetCopyFilter(video->aa, video->sample_pattern, GX_TRUE, video->vfilter);
+    GX_SetFieldMode(video->field_rendering,
+                    (video->viHeight == 2 * video->xfbHeight) ? GX_ENABLE : GX_DISABLE);
+    GX_SetPixelFmt(GX_PF_RGB8_Z24, GX_ZC_LINEAR);
+    GX_SetDispCopyGamma(GX_GM_1_0);
+    GX_SetCullMode(GX_CULL_NONE);
+    GX_SetZMode(GX_FALSE, GX_ALWAYS, GX_FALSE);
+    GX_SetColorUpdate(GX_TRUE);
+
+    GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XY, GX_F32, 0);
+    GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
+    GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_TEX0, GX_TEX_ST, GX_F32, 0);
+
+    GX_SetNumChans(1);
+    GX_SetChanCtrl(GX_COLOR0A0, GX_DISABLE, GX_SRC_VTX, GX_SRC_VTX,
+                   GX_LIGHTNULL, GX_DF_NONE, GX_AF_NONE);
+    GX_SetNumTevStages(1);
+
+    Mtx model;
+    guMtxIdentity(model);
+    guMtxTransApply(model, model, 0.0f, 0.0f, -0.5f);
+    GX_LoadPosMtxImm(model, GX_PNMTX0);
+}
+
+// El atlas se convierte al formato I8 de GX (bloques de 8x4).
+void uploadAtlas(const FontLibrary& fonts) {
+    std::vector<uint8_t> linear = fonts.buildAtlas();
+    atlasW = fonts.atlasWidth();
+    atlasH = fonts.atlasHeight();
+
+    u32 size = static_cast<u32>(atlasW) * atlasH;
+    u8* tiled = static_cast<u8*>(memalign(32, size));
+    u8* dst = tiled;
+
+    for (int ty = 0; ty < atlasH; ty += 4)
+        for (int tx = 0; tx < atlasW; tx += 8)
+            for (int y = 0; y < 4; ++y)
+                for (int x = 0; x < 8; ++x)
+                    *dst++ = linear[(ty + y) * atlasW + tx + x];
+
+    DCFlushRange(tiled, size);
+    GX_InitTexObj(&atlasTexture, tiled, atlasW, atlasH, GX_TF_I8,
+                  GX_CLAMP, GX_CLAMP, GX_FALSE);
+    GX_InitTexObjFilterMode(&atlasTexture, GX_NEAR, GX_NEAR);
+    GX_InvalidateTexAll();
+    GX_LoadTexObj(&atlasTexture, GX_TEXMAP0);
+}
+
+inline void vertex(f32 x, f32 y, const Pixel& c) {
+    GX_Position2f32(x, y);
+    GX_Color4u8(c.r, c.g, c.b, 255);
+}
+
+void present(const CellBuffer& cells) {
+    const f32 width = static_cast<f32>(cells.cols * GLYPH_W);
+    const f32 height = static_cast<f32>(cells.rows * GLYPH_H);
+
+    // Margen de seguridad: muchos televisores recortan los bordes.
+    Mtx44 projection;
+    guOrtho(projection, -height * 0.03f, height * 1.03f,
+            -width * 0.03f, width * 1.03f, 0.0f, 1.0f);
+    GX_LoadProjectionMtx(projection, GX_ORTHOGRAPHIC);
+
+    // --- Pasada 1: fondos de color ---
+    GX_ClearVtxDesc();
+    GX_SetVtxDesc(GX_VA_POS, GX_DIRECT);
+    GX_SetVtxDesc(GX_VA_CLR0, GX_DIRECT);
+    GX_SetNumTexGens(0);
+    GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLOR0A0);
+    GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
+    GX_SetBlendMode(GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO, GX_LO_CLEAR);
+
+    GX_Begin(GX_QUADS, GX_VTXFMT0, static_cast<u16>(cells.cells.size() * 4));
+
+    for (int y = 0; y < cells.rows; ++y) {
+        for (int x = 0; x < cells.cols; ++x) {
+            const Cell& c = cells.cells[y * cells.cols + x];
+            f32 x0 = x * GLYPH_W, y0 = y * GLYPH_H;
+            vertex(x0, y0, c.bg);
+            vertex(x0 + GLYPH_W, y0, c.bg);
+            vertex(x0 + GLYPH_W, y0 + GLYPH_H, c.bg);
+            vertex(x0, y0 + GLYPH_H, c.bg);
+        }
+    }
+
+    GX_End();
+
+    // --- Pasada 2: caracteres ---
+    u32 visible = 0;
+
+    for (const Cell& c : cells.cells)
+        if (c.glyph != 0)
+            ++visible;
+
+    if (visible > 0) {
+        GX_SetVtxDesc(GX_VA_TEX0, GX_DIRECT);
+        GX_SetNumTexGens(1);
+        GX_SetTexCoordGen(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY);
+        GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
+        GX_SetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_ZERO, GX_CC_ZERO, GX_CC_RASC);
+        GX_SetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1,
+                         GX_TRUE, GX_TEVPREV);
+        GX_SetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_TEXA);
+        GX_SetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1,
+                         GX_TRUE, GX_TEVPREV);
+        GX_SetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
+
+        GX_Begin(GX_QUADS, GX_VTXFMT0, static_cast<u16>(visible * 4));
+
+        const f32 du = static_cast<f32>(GLYPH_W) / atlasW;
+        const f32 dv = static_cast<f32>(GLYPH_H) / atlasH;
+
+        for (int y = 0; y < cells.rows; ++y) {
+            for (int x = 0; x < cells.cols; ++x) {
+                const Cell& c = cells.cells[y * cells.cols + x];
+
+                if (c.glyph == 0)
+                    continue;
+
+                f32 x0 = x * GLYPH_W, y0 = y * GLYPH_H;
+                f32 u = (c.glyph % ATLAS_COLUMNS) * du;
+                f32 v = (c.glyph / ATLAS_COLUMNS) * dv;
+
+                vertex(x0, y0, c.fg);
+                GX_TexCoord2f32(u, v);
+                vertex(x0 + GLYPH_W, y0, c.fg);
+                GX_TexCoord2f32(u + du, v);
+                vertex(x0 + GLYPH_W, y0 + GLYPH_H, c.fg);
+                GX_TexCoord2f32(u + du, v + dv);
+                vertex(x0, y0 + GLYPH_H, c.fg);
+                GX_TexCoord2f32(u, v + dv);
+            }
+        }
+
+        GX_End();
+    }
+
+    GX_DrawDone();
+    currentXfb ^= 1;
+    GX_CopyDisp(xfb[currentXfb], GX_TRUE);
+    GX_DrawDone();
+    VIDEO_SetNextFramebuffer(xfb[currentXfb]);
+    VIDEO_Flush();
+    VIDEO_WaitVSync();
+}
+
+float deadZone(float v, float zone) {
+    float a = std::fabs(v);
+
+    if (a < zone)
+        return 0.0f;
+
+    float out = (a - zone) / (1.0f - zone);
+    return std::copysign(out > 1.0f ? 1.0f : out, v);
+}
+
+float axis(int pos, int min, int center, int max) {
+    int range = pos >= center ? max - center : center - min;
+
+    if (range <= 0)
+        return 0.0f;
+
+    return deadZone(static_cast<float>(pos - center) / range, 0.18f);
+}
+
+void readInput(InputState& in, float dt) {
+    in = InputState{};
+    const float turnSpeed = 3.0f * dt;
+    const float lookSpeed = 2.0f * dt;
+
+    // --- Mando de GameCube ---
+    PAD_ScanPads();
+    u16 pad = PAD_ButtonsHeld(0);
+
+    in.moveX = deadZone(PAD_StickX(0) / 90.0f, 0.2f);
+    in.moveY = deadZone(PAD_StickY(0) / 90.0f, 0.2f);
+    in.turn = deadZone(PAD_SubStickX(0) / 80.0f, 0.2f) * turnSpeed;
+    in.lookUp = deadZone(PAD_SubStickY(0) / 80.0f, 0.2f) * lookSpeed;
+    in.fire = pad & PAD_TRIGGER_R;
+    in.jump = pad & PAD_BUTTON_A;
+    in.dash = pad & PAD_BUTTON_B;
+    in.slide = pad & PAD_TRIGGER_L;
+    in.swap = pad & PAD_BUTTON_Y;
+
+    if (pad & PAD_BUTTON_START)
+        running = false;
+
+    // --- Wiimote ---
+    WPAD_ScanPads();
+    u32 held = WPAD_ButtonsHeld(WPAD_CHAN_0);
+    WPADData* data = WPAD_Data(WPAD_CHAN_0);
+
+    if (!data || data->err != WPAD_ERR_NONE)
+        return;
+
+    if (data->exp.type == WPAD_EXP_CLASSIC) {
+        const classic_ctrl_t& cc = data->exp.classic;
+
+        in.moveX += axis(cc.ljs.pos.x, cc.ljs.min.x, cc.ljs.center.x, cc.ljs.max.x);
+        in.moveY += axis(cc.ljs.pos.y, cc.ljs.min.y, cc.ljs.center.y, cc.ljs.max.y);
+        in.turn += axis(cc.rjs.pos.x, cc.rjs.min.x, cc.rjs.center.x, cc.rjs.max.x) * turnSpeed;
+        in.lookUp += axis(cc.rjs.pos.y, cc.rjs.min.y, cc.rjs.center.y, cc.rjs.max.y) * lookSpeed;
+        in.fire |= (held & (WPAD_CLASSIC_BUTTON_ZR | WPAD_CLASSIC_BUTTON_FULL_R)) != 0;
+        in.jump |= (held & WPAD_CLASSIC_BUTTON_B) != 0;
+        in.dash |= (held & WPAD_CLASSIC_BUTTON_ZL) != 0;
+        in.slide |= (held & WPAD_CLASSIC_BUTTON_Y) != 0;
+        in.swap |= (held & WPAD_CLASSIC_BUTTON_X) != 0;
+
+        if (held & WPAD_CLASSIC_BUTTON_HOME)
+            running = false;
+    } else {
+        if (data->exp.type == WPAD_EXP_NUNCHUK) {
+            const joystick_t& js = data->exp.nunchuk.js;
+
+            in.moveX += axis(js.pos.x, js.min.x, js.center.x, js.max.x);
+            in.moveY += axis(js.pos.y, js.min.y, js.center.y, js.max.y);
+            in.dash |= (held & WPAD_NUNCHUK_BUTTON_Z) != 0;
+            in.slide |= (held & WPAD_NUNCHUK_BUTTON_C) != 0;
+        } else {
+            // Solo Wiimote: la cruceta mueve.
+            if (held & WPAD_BUTTON_UP) in.moveY += 1.0f;
+            if (held & WPAD_BUTTON_DOWN) in.moveY -= 1.0f;
+            in.dash |= (held & WPAD_BUTTON_1) != 0;
+            in.slide |= (held & WPAD_BUTTON_2) != 0;
+        }
+
+        if (held & WPAD_BUTTON_LEFT) in.turn -= turnSpeed;
+        if (held & WPAD_BUTTON_RIGHT) in.turn += turnSpeed;
+
+        // Apuntar con el puntero: cuanto mas lejos del centro, mas rapido gira.
+        if (data->ir.valid) {
+            in.turn += deadZone((data->ir.x - 320.0f) / 320.0f, 0.12f) * turnSpeed * 1.4f;
+            in.lookUp -= deadZone((data->ir.y - 240.0f) / 240.0f, 0.15f) * lookSpeed;
+        }
+
+        in.fire |= (held & WPAD_BUTTON_B) != 0;
+        in.jump |= (held & WPAD_BUTTON_A) != 0;
+        in.swap |= (held & (WPAD_BUTTON_PLUS | WPAD_BUTTON_MINUS)) != 0;
+
+        if (held & WPAD_BUTTON_HOME)
+            running = false;
+    }
+
+    if (in.moveX > 1) in.moveX = 1;
+    if (in.moveX < -1) in.moveX = -1;
+    if (in.moveY > 1) in.moveY = 1;
+    if (in.moveY < -1) in.moveY = -1;
+}
+
+void showError(const std::string& error) {
+    CON_Init(xfb[0], 20, 20, video->fbWidth, video->xfbHeight,
+             video->fbWidth * VI_DISPLAY_PIX_SZ);
+    VIDEO_SetNextFramebuffer(xfb[0]);
+    VIDEO_Flush();
+    std::printf("\n\n  ASCII Engine no pudo iniciar:\n  %s\n\n  HOME / START para salir.\n",
+                error.c_str());
+
+    while (running) {
+        InputState ignored;
+        readInput(ignored, 0.0f);
+        VIDEO_WaitVSync();
+    }
+}
+
+}
+
+int main(int, char**) {
+    initVideo();
+    PAD_Init();
+    WPAD_Init();
+    WPAD_SetDataFormat(WPAD_CHAN_0, WPAD_FMT_BTNS_ACC_IR);
+    WPAD_SetVRes(WPAD_CHAN_0, 640, 480);
+    SYS_SetResetCallback(onReset);
+
+    // Los archivos en la SD o USB tienen prioridad sobre los incluidos.
+    fatInitDefault();
+    DirectoryFileSystem sd("sd:/apps/asciiengine/assets");
+    DirectoryFileSystem usb("usb:/apps/asciiengine/assets");
+    EmbeddedFileSystem embedded(gEmbeddedFiles, gEmbeddedFileCount);
+    OverlayFileSystem files;
+    files.add(&sd);
+    files.add(&usb);
+    files.add(&embedded);
+
+    const bool wide = CONF_GetAspectRatio() == CONF_ASPECT_16_9;
+    EngineConfig config;
+    config.cols = wide ? 96 : 80;
+    config.rows = 40;
+    config.samples = 1;
+    config.aspect = wide ? 16.0f / 9.0f : 4.0f / 3.0f;
+
+    Engine engine;
+    std::string error;
+
+    if (!engine.init(files, config, error)) {
+        showError(error);
+        return 1;
+    }
+
+    initGX();
+    uploadAtlas(engine.fonts());
+
+    u64 last = gettime();
+
+    while (running) {
+        u64 now = gettime();
+        float dt = ticks_to_microsecs(now - last) / 1000000.0f;
+        last = now;
+
+        if (dt > 0.05f)
+            dt = 0.05f;
+
+        InputState input;
+        readInput(input, dt);
+        engine.update(input, dt);
+        present(engine.render());
+    }
+
+    VIDEO_SetBlack(TRUE);
+    VIDEO_Flush();
+    VIDEO_WaitVSync();
+    return 0;
+}

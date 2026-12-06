@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<app version="1">
+  <name>ASCII Engine</name>
+  <coder>Gerardo</coder>
+  <version>0.1.0</version>
+  <short_description>Shooter dibujado con caracteres</short_description>
+  <long_description>Nunchuk mueve, puntero apunta, B dispara, A salta, Z dash, C golpe, +/- cambia arma, HOME sale.</long_description>
+</app>
