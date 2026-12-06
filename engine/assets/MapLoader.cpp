@@ -1,6 +1,7 @@
 // Formato de nivel .aemap (texto). Ver docs/ASSET_FORMATS.md.
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 #include "Level.hpp"
 #include "Text.hpp"
@@ -57,8 +58,14 @@ void Level::addTriangle(const Vector3 p[3], const Vector3 color[3], uint16_t mat
 
     for (int i = 0; i < 3; ++i) {
         t.p[i] = p[i];
+        t.tint[i] = color[i];
         t.color[i] = color[i];
     }
+
+    t.center = (p[0] + p[1] + p[2]) * (1.0f / 3.0f);
+
+    for (int i = 0; i < 3; ++i)
+        t.radius = std::max(t.radius, (p[i] - t.center).length());
 
     geometry.push_back(t);
 }
@@ -196,45 +203,84 @@ bool Level::load(const FileSystem& fs, FontLibrary& fonts,
 
             if (w.size() > 7 && w[7] == "solid")
                 solids.push_back(bounds);
-        } else if (cmd == "enemytype" && w.size() >= 7) {
-            // enemytype nombre modelo vida velocidad dano puntos
+        } else if (cmd == "enemytype" && w.size() >= 8) {
+            // enemytype nombre modelo animacion vida velocidad dano puntos [range=] [sight=] [hit=]
             EnemyType e;
             e.name = w[1];
-            e.mesh = loadMesh(fs, fonts, w[2], error);
 
-            if (e.mesh < 0)
+            if (!loadRig(fs, fonts, w[2], w[3], e.rig, error))
                 return false;
 
-            e.health = toFloat(w, 3, 3);
-            e.speed = toFloat(w, 4, 4);
-            e.damage = toFloat(w, 5, 10);
-            e.score = static_cast<int>(toFloat(w, 6, 30));
+            e.health = toFloat(w, 4, 3);
+            e.speed = toFloat(w, 5, 4);
+            e.damage = toFloat(w, 6, 10);
+            e.score = static_cast<int>(toFloat(w, 7, 30));
+
+            for (size_t i = 8; i < w.size(); ++i) {
+                size_t eq = w[i].find('=');
+
+                if (eq == std::string::npos)
+                    return fail("opcion invalida: " + w[i]);
+
+                std::string key = w[i].substr(0, eq);
+                float value = static_cast<float>(std::atof(w[i].c_str() + eq + 1));
+
+                if (key == "range") e.range = value;
+                else if (key == "sight") e.sight = value;
+                else if (key == "hit") e.hit = std::max(0.05f, std::min(0.95f, value));
+                else return fail("opcion desconocida: " + key);
+            }
+
+            const Animation& anim = animations[e.rig.anim];
+            e.clipIdle = anim.findClip("idle");
+            e.clipWalk = anim.findClip("walk");
+            e.clipAttack = anim.findClip("attack");
             enemyTypes.push_back(e);
         } else if (cmd == "enemy" && w.size() >= 5) {
-            int type = -1;
-
-            for (size_t i = 0; i < enemyTypes.size(); ++i)
-                if (enemyTypes[i].name == w[1])
-                    type = static_cast<int>(i);
+            int type = findEnemyType(w[1]);
 
             if (type < 0)
                 return fail("tipo de enemigo desconocido: " + w[1]);
 
             enemies.push_back({type, vec(w, 2)});
-        } else if (cmd == "weapon" && w.size() >= 7) {
-            // weapon nombre modelo dano perdigones dispersion cadencia
+        } else if (cmd == "weapon" && w.size() >= 10) {
+            // weapon nombre modelo animacion dano perdigones dispersion cadencia cargador recarga
             WeaponType g;
             g.name = w[1];
-            g.mesh = loadMesh(fs, fonts, w[2], error);
 
-            if (g.mesh < 0)
+            if (!loadRig(fs, fonts, w[2], w[3], g.rig, error))
                 return false;
 
-            g.damage = toFloat(w, 3, 1);
-            g.pellets = std::max(1, std::min(32, static_cast<int>(toFloat(w, 4, 1))));
-            g.spread = toFloat(w, 5);
-            g.cooldown = toFloat(w, 6, 0.4f);
+            g.damage = toFloat(w, 4, 1);
+            g.pellets = std::max(1, std::min(32, static_cast<int>(toFloat(w, 5, 1))));
+            g.spread = toFloat(w, 6);
+            g.cooldown = toFloat(w, 7, 0.4f);
+            g.magazine = std::max(1, std::min(30, static_cast<int>(toFloat(w, 8, 6))));
+            g.reload = std::max(0.2f, toFloat(w, 9, 1.5f));
+
+            const Animation& anim = animations[g.rig.anim];
+            g.clipIdle = anim.findClip("idle");
+            g.clipWalk = anim.findClip("walk");
+            g.clipFire = anim.findClip("fire");
+            g.clipReload = anim.findClip("reload");
+            g.clipSwapIn = anim.findClip("swap_in");
+            g.clipSwapOut = anim.findClip("swap_out");
+            g.muzzle = anim.muzzle;
             weapons.push_back(g);
+        } else if (cmd == "flame" && w.size() >= 8) {
+            flames.push_back({vec(w, 1), vec(w, 4), toFloat(w, 7, 8), toFloat(w, 8, 6)});
+        } else if (cmd == "tutorial" && w.size() >= 2) {
+            std::string tutorialText;
+
+            if (!fs.read(w[1], tutorialText)) {
+                error = "no se pudo leer " + w[1];
+                return false;
+            }
+
+            if (!tutorial.parse(tutorialText, w[1], error))
+                return false;
+
+            hasTutorial = true;
         } else if (cmd == "jumppad") {
             jumpPads.push_back({vec(w, 1), toFloat(w, 4, 16)});
         } else {
@@ -247,11 +293,29 @@ bool Level::load(const FileSystem& fs, FontLibrary& fonts,
         const Material& m = materials[t.material];
 
         for (int i = 0; i < 3; ++i)
-            t.color[i] = shade(t.p[i], t.normal, m.color.mul(t.color[i]), m.emissive);
+            t.color[i] = shade(t.p[i], t.normal, m.color.mul(t.tint[i]), m.emissive);
     }
 
     if (geometry.empty() || weapons.empty())
         return fail("el mapa necesita geometria y al menos un arma");
+
+    for (const TutorialStep& step : tutorial.steps) {
+        for (const TutorialSpawn& sp : step.spawns)
+            if (findEnemyType(sp.type) < 0) {
+                error = tutorial.path + ": tipo de enemigo desconocido: " + sp.type;
+                return false;
+            }
+
+        if (!step.enemy.empty() && findEnemyType(step.enemy) < 0) {
+            error = tutorial.path + ": tipo de enemigo desconocido: " + step.enemy;
+            return false;
+        }
+
+        if (!step.weapon.empty() && findWeapon(step.weapon) < 0) {
+            error = tutorial.path + ": arma desconocida: " + step.weapon;
+            return false;
+        }
+    }
 
     return true;
 }

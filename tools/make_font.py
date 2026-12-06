@@ -189,7 +189,8 @@ def from_ttf(path, chars):
         if canvas.width > W * SS:
             canvas = canvas.resize((W * SS, H * SS), Image.BOX)
         small = canvas.resize((W, H), Image.BOX)
-        px = [min(15, round(v * 1.25 * 15 / 255)) for v in small.getdata()]
+        data = small.get_flattened_data() if hasattr(small, "get_flattened_data") else small.getdata()
+        px = [min(15, round(v * 1.25 * 15 / 255)) for v in data]
         if any(px):
             glyphs.append((ord(c), px))
     return glyphs

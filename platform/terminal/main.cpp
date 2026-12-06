@@ -105,6 +105,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--cols")) cols = std::atoi(argv[i + 1]);
         else if (!std::strcmp(argv[i], "--rows")) rows = std::atoi(argv[i + 1]);
         else if (!std::strcmp(argv[i], "--map")) config.map = argv[i + 1];
+        else if (!std::strcmp(argv[i], "--tutorial")) config.tutorial = std::atoi(argv[i + 1]) != 0;
     }
 
     DirectoryFileSystem files(assets);
@@ -201,7 +202,7 @@ int main(int argc, char** argv) {
             if (k == 'x')
                 quit = 1;
 
-            bool tap = k == ' ' || k == 'e' || k == 'q' || k == 'c';
+            bool tap = k == ' ' || k == 'e' || k == 'q' || k == 'c' || k == 'r' || k == 'p';
             held[k] = tap ? 0.06f : 0.18f;
         }
 
@@ -221,6 +222,8 @@ int main(int argc, char** argv) {
         in.dash = down('e');
         in.slide = down('c');
         in.swap = down('q');
+        in.reload = down('r');
+        in.skip = down('p');
 
         for (float& h : held)
             h -= dt;

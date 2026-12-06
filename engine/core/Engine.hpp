@@ -20,6 +20,8 @@ struct EngineConfig {
     int samples = 1;            // 1 = rapido, 2 = mas fino (4 veces mas pixeles)
     float aspect = 4.0f / 3.0f; // ancho / alto de la pantalla
     std::string map = "maps/arena.aemap";
+    ControlLabels labels;               // nombres de los controles para el tutorial
+    bool tutorial = true;
 };
 
 class Engine {
@@ -34,7 +36,9 @@ public:
 
     CellBuffer& cells() { return cells_; }
     const FontLibrary& fonts() const { return fonts_; }
+    Game& game() { return *game_; }
     const Game& game() const { return *game_; }
+    void setLabels(const ControlLabels& labels);
     GlyphRenderer glyphs;
 
 private:

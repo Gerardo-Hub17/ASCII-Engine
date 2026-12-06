@@ -36,6 +36,9 @@ public:
     }
 
     void put(int x, int y, uint16_t glyph, Pixel fg);
+
+    // Rellena un rectangulo con un fondo oscuro y sin caracteres.
+    void fillRect(int x, int y, int w, int h, Pixel bg);
     void print(const FontLibrary& fonts, int font, int x, int y,
                const std::string& text, Pixel fg);
 

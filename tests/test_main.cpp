@@ -1,9 +1,14 @@
 // Pruebas sin dependencias. Uso: ascii_tests <carpeta assets>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <algorithm>
 #include <string>
+#include <vector>
 
 #include "Game.hpp"
+#include "assets/Animation.hpp"
+#include "assets/Tutorial.hpp"
 #include "core/Engine.hpp"
 #include "math/Matrix4.hpp"
 
@@ -58,6 +63,53 @@ int main(int argc, char** argv) {
     CHECK(!bad.parse("hola", "mala", error));
     CHECK(!bad.parse("AEFONT 1 8 12\ng 20 fff\n", "mala", error));
 
+    // Animaciones y tutoriales mal escritos devuelven error.
+    Animation badAnim;
+    CHECK(!badAnim.parse("hola", "mala.aeanim", error));
+    CHECK(!badAnim.parse("AEANIM 1\nclip walk loop 1\n  key 0 nada 0 0 0 0 0 0\n", "mala.aeanim", error));
+    TutorialScript badTutorial;
+    CHECK(!badTutorial.parse("hola", "malo.aetut", error));
+    CHECK(!badTutorial.parse("AETUT 1\nstep a\ngoal volar 3\n", "malo.aetut", error));
+    CHECK(!badTutorial.parse("AETUT 1\ntitle sin paso\n", "malo.aetut", error));
+
+    {
+        std::string text;
+        Animation anim;
+        CHECK(files.read("models/revolver.aeanim", text));
+        CHECK(anim.parse(text, "revolver.aeanim", error));
+        CHECK(anim.findClip("reload") >= 0 && anim.findClip("swap_in") >= 0 &&
+              anim.findClip("swap_out") >= 0 && anim.findClip("fire") >= 0);
+        Pose pose;
+        std::vector<Matrix4> mats;
+        anim.sample(anim.findClip("reload"), 0.5f, pose);
+        anim.matrices(pose, mats);
+        CHECK(mats.size() == anim.parts.size());
+
+        // Todas las matrices deben ser finitas.
+        for (const Matrix4& m : mats)
+            for (float v : m.m)
+                CHECK(std::isfinite(v));
+    }
+
+    // Un mapa que pide un tutorial con enemigos inexistentes falla al cargar.
+    {
+        struct Patched : FileSystem {
+            const FileSystem& base;
+            explicit Patched(const FileSystem& b) : base(b) {}
+            bool read(const std::string& path, std::string& out) const override {
+                if (path != "tutorials/basico.aetut")
+                    return base.read(path, out);
+                out = "AETUT 1\nstep a\nspawn fantasma 0 0 0\ngoal kill 1\n";
+                return true;
+            }
+        } patched(files);
+
+        Engine bad;
+        EngineConfig c;
+        CHECK(!bad.init(patched, c, error));
+        CHECK(error.find("fantasma") != std::string::npos);
+    }
+
     Engine engine;
     EngineConfig config;
     config.map = "maps/no_existe.aemap";
@@ -95,6 +147,146 @@ int main(int argc, char** argv) {
     CHECK(used > static_cast<int>(cells.cells.size()) / 3);
     CHECK(colored > used / 2);
     CHECK(families >= 4);
+
+    // --- Bot: completa el tutorial entero siguiendo los objetivos del archivo ---
+    {
+        std::string text;
+        TutorialScript script;
+        CHECK(files.read("tutorials/basico.aetut", text));
+        CHECK(script.parse(text, "basico.aetut", error));
+        Game& game = engine.game();
+        CHECK(game.tutorialActive());
+        CHECK(game.tutorialSteps() == static_cast<int>(script.steps.size()));
+
+        const float dt = 1.0f / 60.0f;
+        int frame = 0, stepFrames = 0, lastStep = 0, maxEnemies = 0;
+        bool sawSwapAnim = false, sawReload = false;
+
+        while (game.tutorialActive() && frame < 60 * 400) {
+            const int step = game.tutorialStep();
+            CHECK(step >= 0 && step < static_cast<int>(script.steps.size()));
+
+            if (step != lastStep) {
+                lastStep = step;
+                stepFrames = 0;
+            }
+
+            if (++stepFrames > 60 * 45) {
+                std::printf("FALLO el paso %d (%s) no avanza\n", step, script.steps[step].id.c_str());
+                ++failures;
+                break;
+            }
+
+            const TutorialStep& st = script.steps[step];
+            InputState bot;
+            const int k = stepFrames;
+
+            switch (st.goal) {
+            case GoalKind::Wait: break;
+            case GoalKind::Move:
+                bot.moveY = 1;
+                bot.turn = (k % 120) < 20 ? 0.05f : 0.0f;
+                break;
+            case GoalKind::Look: bot.turn = 0.05f; break;
+            case GoalKind::Jump: bot.jump = (k % 45) == 1; break;
+            case GoalKind::Dash: bot.moveY = 1; bot.dash = (k % 50) == 1; break;
+            case GoalKind::Slide: bot.moveY = 1; bot.slide = (k % 70) > 20 && (k % 70) < 26; break;
+            case GoalKind::Slam:
+                bot.jump = (k % 90) == 1;
+                bot.slide = (k % 90) > 25 && (k % 90) < 60;
+                break;
+            case GoalKind::WallJump: bot.moveY = 1; bot.jump = (k % 20) == 1; break;
+            case GoalKind::Pad:
+                if (k == 1)
+                    game.debugPlace({-7, 0, 0}, 1.5708f, 0);
+                bot.moveY = 1;
+                break;
+            case GoalKind::Fire: bot.fire = (k % 30) < 2; break;
+            case GoalKind::Reload: bot.reload = k == 5; break;
+            case GoalKind::Swap: bot.swap = (k % 80) == 1; break;
+            case GoalKind::Kill: {
+                // El jugador venia de un trampolin: vuelve al suelo abierto.
+                if (k == 1)
+                    game.debugPlace({0, 0, 12}, 0, 0);
+
+                std::vector<Vector3> list = game.enemyPositions();
+                maxEnemies = std::max(maxEnemies, static_cast<int>(list.size()));
+
+                for (const Vector3& e : list) {
+                    if (e.y > 3.0f && getenv("BOTDBG"))
+                        std::printf("  enemigo en el aire: %.1f,%.1f,%.1f\n", e.x, e.y, e.z);
+                    CHECK(e.y < 3.0f);
+                }
+
+                if (!list.empty()) {
+                    const Vector3 me = game.position();
+                    size_t best = 0;
+
+                    for (size_t i = 1; i < list.size(); ++i)
+                        if ((list[i] - me).length() < (list[best] - me).length())
+                            best = i;
+
+                    Vector3 d = list[best] + Vector3(0, 1.0f, 0) - (me + Vector3(0, 1.55f, 0));
+                    float flat = std::sqrt(d.x * d.x + d.z * d.z);
+                    game.debugPlace(me, std::atan2(-d.x, -d.z), std::atan2(d.y, flat));
+                    bot.fire = true;
+                    if (getenv("BOTDBG") && k % 60 == 0)
+                        std::printf("  paso %d k=%d me=%.1f,%.1f,%.1f enemigo=%.1f,%.1f,%.1f hp=%.0f ammo=%d\n", step, k, me.x, me.y, me.z, list[best].x, list[best].y, list[best].z, game.health(), game.ammo());
+                }
+                break;
+            }
+            }
+
+            sawReload = sawReload || game.reloading();
+            engine.update(bot, dt);
+            const Vector3& pos = game.position();
+            CHECK(pos.y > -0.1f && std::fabs(pos.x) < 20.1f && std::fabs(pos.z) < 20.1f);
+            CHECK(std::isfinite(pos.x) && std::isfinite(pos.y) && std::isfinite(pos.z));
+            ++frame;
+
+            if (frame % 20 == 0)
+                engine.render();
+
+            if (failures)
+                break;
+        }
+
+        (void)sawSwapAnim;
+        std::printf("tutorial completado en %.1f s simulados, bajas %d, max enemigos %d\n",
+                    frame / 60.0f, game.kills(), maxEnemies);
+        CHECK(!game.tutorialActive());
+        CHECK(sawReload);
+        CHECK(game.kills() >= 2);
+        CHECK(maxEnemies >= 1);
+        CHECK(game.stats().reloads >= 1 && game.stats().swaps >= 1 && game.stats().dashes >= 1);
+        CHECK(game.stats().slams >= 1 && game.stats().pads >= 1);
+
+        // Pasados unos segundos empieza la primera oleada.
+        InputState idle;
+        for (int i = 0; i < 60 * 4; ++i)
+            engine.update(idle, dt);
+        CHECK(game.wave() >= 1 && game.enemiesAlive() > 0);
+        engine.render();
+    }
+
+    // Omitir el tutorial desde el principio lleva a las oleadas.
+    {
+        Engine quick;
+        EngineConfig c;
+        c.tutorial = false;
+        CHECK(quick.init(files, c, error));
+        CHECK(!quick.game().tutorialActive());
+    }
+    {
+        Engine quick;
+        EngineConfig c;
+        CHECK(quick.init(files, c, error));
+        CHECK(quick.game().tutorialActive());
+        InputState skip;
+        skip.skip = true;
+        quick.update(skip, 0.016f);
+        CHECK(!quick.game().tutorialActive());
+    }
 
     // Simulacion: el jugador no atraviesa el suelo ni las paredes.
     InputState in;

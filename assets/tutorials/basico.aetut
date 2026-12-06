@@ -1,0 +1,112 @@
+AETUT 1
+# Tutorial del primer mapa. {move} {look} {fire} {jump} {dash} {slide} {swap} {reload} {skip}
+# se sustituyen por el nombre del control de cada plataforma.
+
+step bienvenida
+title BIENVENIDO
+text Esto es un infierno hecho de caracteres.
+text Te enseñare lo basico, paso a paso.
+text Los controles aparecen aqui mientras los usas.
+goal wait 4
+
+step mover
+title CAMINAR
+highlight move
+text Usa {move} para caminar.
+text Al andar el arma se balancea y se oye el paso.
+goal move 2.5
+
+step mirar
+title MIRAR
+highlight look
+text Usa {look} para girar la camara.
+text Da una vuelta para ver toda la arena.
+goal look 6
+
+step saltar
+title SALTAR
+highlight jump
+text {jump} salta. Pulsa otra vez en el aire para
+text impulsarte desde una pared (salto de pared).
+goal jump 2
+
+step dash
+title DASH
+highlight dash
+text {dash} lanza un impulso rapido y te hace
+text invulnerable un instante. Tienes 3 cargas.
+goal dash 2
+heal
+
+step deslizar
+title DESLIZARSE
+highlight slide
+text Corriendo, {slide} te desliza por el suelo.
+text Mantiene tu velocidad y baja tu altura.
+goal slide 1
+
+step caer
+title GOLPE DE SUELO
+highlight slide
+text Salta y pulsa {slide} en el aire:
+text caes en picado y la onda empuja a los enemigos.
+goal slam 1
+
+step pad
+title TRAMPOLIN
+text Las plataformas brillantes del suelo te lanzan.
+text Pisa una de las dos de los lados de la arena.
+goal pad 1
+
+step disparar
+title DISPARAR
+highlight fire
+weapon Revolver
+text {fire} dispara. El revolver es lento pero preciso
+text y hace mucho daño. Dispara al aire un par de veces.
+goal fire 3
+refill
+
+step recargar
+title RECARGAR
+highlight reload
+text Con {reload} recargas el arma. Dura un instante:
+text no puedes disparar hasta que termine.
+text Si disparas sin balas, se recarga sola.
+goal reload 1
+
+step cambiar
+title CAMBIAR DE ARMA
+highlight swap
+text {swap} cambia entre Revolver y Escopeta.
+text La escopeta tira perdigones: letal de cerca,
+text pero solo tiene dos cartuchos.
+goal swap 2
+
+step husk
+title ENEMIGO: HUSK
+enemy husk
+text Rapido y fragil. Corre hacia ti y te araña.
+text Fijate en el destello rojo: es el aviso del golpe.
+text Eliminalo.
+spawn husk 7 0 -9
+goal kill all
+heal
+refill
+
+step brute
+title ENEMIGO: BRUTE
+enemy brute
+text Lento y enorme. Su golpe duele mucho,
+text asi que esquivalo con {dash} y dispara a distancia.
+spawn brute -8 0 -12
+goal kill all
+heal
+refill
+
+step fin
+title ¡A POR ELLOS!
+text Ya sabes lo basico: moverte, saltar, deslizarte,
+text disparar y esquivar. Mantente en movimiento
+text y encadena bajas para subir tu estilo.
+goal wait 4

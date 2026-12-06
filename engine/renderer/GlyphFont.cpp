@@ -146,10 +146,10 @@ bool FontLibrary::parse(const std::string& text, const std::string& name, std::s
     buildLut(font);
     all_.insert(all_.end(), font.glyphs.begin(), font.glyphs.end());
 
-    std::vector<int> map(128, -1);
+    std::vector<int> map(256, -1);
 
     for (size_t i = 0; i < font.glyphs.size(); ++i)
-        if (font.glyphs[i].codepoint < 128 && map[font.glyphs[i].codepoint] < 0)
+        if (font.glyphs[i].codepoint < 256 && map[font.glyphs[i].codepoint] < 0)
             map[font.glyphs[i].codepoint] = font.base + static_cast<int>(i);
 
     text_.push_back(map);
@@ -166,19 +166,36 @@ int FontLibrary::find(const std::string& name) const {
 }
 
 uint16_t FontLibrary::textGlyph(int fontId, char c) const {
-    if (fontId < 0 || fontId >= count() || c == ' ')
+    return textGlyphCp(fontId, static_cast<unsigned char>(c) < 128 ? static_cast<unsigned char>(c) : '?');
+}
+
+uint16_t FontLibrary::textGlyphCp(int fontId, uint32_t cp) const {
+    if (fontId < 0 || fontId >= count() || cp == ' ')
         return 0;
 
-    unsigned char u = static_cast<unsigned char>(c);
-    int g = u < 128 ? text_[fontId][u] : -1;
+    int g = cp < 256 ? text_[fontId][cp] : -1;
 
-    if (g < 0 && fontId != 0 && u < 128)
-        g = text_[0][u];
+    // Lo que una fuente no tiene se toma de "terminal" (la 0).
+    if (g < 0 && fontId != 0 && cp < 256)
+        g = text_[0][cp];
 
     if (g < 0)
         g = text_[0][static_cast<int>('?')];
 
     return g < 0 ? 0 : static_cast<uint16_t>(g);
+}
+
+uint16_t FontLibrary::glyphFor(int fontId, uint32_t cp) const {
+    if (fontId < 0 || fontId >= count())
+        return 0;
+
+    const Font& f = fonts_[fontId];
+
+    for (size_t i = 0; i < f.glyphs.size(); ++i)
+        if (f.glyphs[i].codepoint == cp)
+            return static_cast<uint16_t>(f.base + i);
+
+    return 0;
 }
 
 int FontLibrary::atlasHeight() const {

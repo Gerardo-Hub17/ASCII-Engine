@@ -29,9 +29,16 @@ bool Engine::init(const FileSystem& fs, const EngineConfig& config, std::string&
         fonts_.load(fs, "gothic", ignored);
 
     game_.reset(new Game());
-    game_->start(level_.get());
+    game_->start(level_.get(), config.labels, config.tutorial);
     resize(config.cols, config.rows, config.aspect);
     return true;
+}
+
+void Engine::setLabels(const ControlLabels& labels) {
+    config_.labels = labels;
+
+    if (game_)
+        game_->setLabels(labels);
 }
 
 void Engine::resize(int cols, int rows, float aspect) {

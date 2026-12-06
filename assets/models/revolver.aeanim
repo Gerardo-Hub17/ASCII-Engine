@@ -1,0 +1,91 @@
+AEANIM 1
+# Revolver
+muzzle 0 0.035 -0.53
+part barrel 0 0.035 -0.3
+part body 0 0 0
+part cylinder 0 0.017 -0.04
+part hammer 0 0.075 0.07
+
+clip idle loop 3
+  key 0 root -0 0 0 0 0 0
+  key 0 hammer 34 0 0 0 0 0
+  key 1.5 root -0.6 0 0.8 0.003 0.004 0
+  key 1.5 hammer 34 0 0 0 0 0
+  key 3 root -0 0 0 0 0 0
+  key 3 hammer 34 0 0 0 0 0
+
+clip walk loop 0.62
+  key 0 root 1.5 0 0 0 0.004 0.004
+  key 0 hammer 34 0 0 0 0 0
+  key 0.0775 root 9.18485e-17 0 1.55563 0.00777817 -0.00165685 2.44929e-19
+  key 0.0775 hammer 34 0 0 0 0 0
+  key 0.155 root -1.5 0 2.2 0.011 -0.004 -0.004
+  key 0.155 hammer 34 0 0 0 0 0
+  key 0.2325 root -2.75546e-16 0 1.55563 0.00777817 -0.00165685 -7.34788e-19
+  key 0.2325 hammer 34 0 0 0 0 0
+  key 0.31 root 1.5 0 2.69422e-16 1.34711e-18 0.004 0.004
+  key 0.31 hammer 34 0 0 0 0 0
+  key 0.3875 root 4.59243e-16 0 -1.55563 -0.00777817 -0.00165685 1.22465e-18
+  key 0.3875 hammer 34 0 0 0 0 0
+  key 0.465 root -1.5 0 -2.2 -0.011 -0.004 -0.004
+  key 0.465 hammer 34 0 0 0 0 0
+  key 0.5425 root -6.4294e-16 0 -1.55563 -0.00777817 -0.00165685 -1.71451e-18
+  key 0.5425 hammer 34 0 0 0 0 0
+  key 0.62 root 1.5 0 -5.38845e-16 -2.69422e-18 0.004 0.004
+  key 0.62 hammer 34 0 0 0 0 0
+
+clip swap_out once 0.2
+  key 0 root 0 0 0 0 0 0
+  key 0.2 root -42 0 26 0.07 -0.44 0.12
+  key 0 hammer 34 0 0 0 0 0
+  key 0.2 hammer 34 0 0 0 0 0
+
+clip swap_in once 0.36
+  key 0 root -42 0 26 0.07 -0.44 0.12
+  key 0.22 root 7 0 -2 0 0.02 0.01
+  key 0.36 root 0 0 0 0 0 0
+  key 0 hammer 34 0 0 0 0 0
+  key 0.36 hammer 34 0 0 0 0 0
+
+clip fire once 0.34
+  key 0 root 0 0 0 0 0 0
+  key 0 hammer 34 0 0 0 0 0
+  key 0.02 hammer -6 0 0 0 0 0
+  key 0.05 root 17 0 1.5 0 0.012 0.075
+  key 0.05 barrel 3 0 0 0 0 0
+  key 0.1 root 9 0 0.5 0 0.006 0.04
+  key 0.1 hammer 20 0 0 0 0 0
+  key 0.1 cylinder 0 0 12 0 0 0
+  key 0.2 root 3 0 0 0 0.002 0.01
+  key 0.2 hammer 34 0 0 0 0 0
+  key 0.2 cylinder 0 0 24 0 0 0
+  key 0.34 root 0 0 0 0 0 0
+  key 0.34 hammer 34 0 0 0 0 0
+  key 0.34 cylinder 0 0 0 0 0 0
+  key 0.34 barrel 0 0 0 0 0 0
+
+clip reload once 1.6
+  key 0 root 0 0 0 0 0 0
+  key 0 hammer 34 0 0 0 0 0
+  key 0.2 root -10 0 -22 -0.04 -0.03 0.04
+  key 0.2 hammer 34 0 0 0 0 0
+  key 0.38 root -8 0 -24 -0.045 -0.035 0.04
+  key 0.38 cylinder 0 0 0 0 0 0
+  key 0.46 cylinder 0 -35 12 -0.085 -0.02 0.02
+  key 0.62 root 34 0 -26 -0.04 -0.01 0.05
+  key 0.62 cylinder 0 -40 14 -0.09 -0.02 0.02
+  key 0.72 root 28 0 -24 -0.04 -0.01 0.05
+  key 0.72 cylinder 0 -40 14 -0.09 -0.02 0.02
+  key 0.9 root -10 0 -22 -0.04 -0.045 0.04
+  key 0.9 cylinder 0 -40 14 -0.09 -0.02 0.02
+  key 1.12 root -8 0 -22 -0.04 -0.045 0.04
+  key 1.12 cylinder 0 -40 160 -0.09 -0.02 0.02
+  key 1.24 cylinder 0 0 180 0 0 0
+  key 1.28 root 9 0 -8 -0.01 -0.01 0.03
+  key 1.28 cylinder 0 0 180 0 0 0
+  key 1.28 hammer 34 0 0 0 0 0
+  key 1.42 root -5 0 2 0 0 0
+  key 1.42 cylinder 0 0 180 0 0 0
+  key 1.6 root 0 0 0 0 0 0
+  key 1.6 hammer 34 0 0 0 0 0
+  key 1.6 cylinder 0 0 180 0 0 0

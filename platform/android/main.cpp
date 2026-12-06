@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "Game.hpp"
 #include "core/Engine.hpp"
 
 using namespace ASCIIEngine;
@@ -52,14 +53,17 @@ struct Button {
     float radius;     // fraccion del alto
     bool InputState::*action;
     Pixel color;
+    ActionId id;      // para resaltarlo cuando el tutorial lo explica
 };
 
 const Button BUTTONS[] = {
-    {"FUEGO", 0.88f, 0.66f, 0.13f, &InputState::fire,  {255, 80, 60}},
-    {"SALTO", 0.76f, 0.84f, 0.11f, &InputState::jump,  {90, 255, 130}},
-    {"DASH",  0.64f, 0.88f, 0.10f, &InputState::dash,  {70, 220, 255}},
-    {"BAJA",  0.93f, 0.43f, 0.09f, &InputState::slide, {200, 140, 255}},
-    {"ARMA",  0.91f, 0.19f, 0.09f, &InputState::swap,  {255, 210, 80}},
+    {"FUEGO",   0.88f, 0.66f, 0.13f, &InputState::fire,   {255, 80, 60},   ActionId::Fire},
+    {"SALTO",   0.76f, 0.84f, 0.11f, &InputState::jump,   {90, 255, 130},  ActionId::Jump},
+    {"DASH",    0.64f, 0.88f, 0.10f, &InputState::dash,   {70, 220, 255},  ActionId::Dash},
+    {"BAJA",    0.93f, 0.43f, 0.09f, &InputState::slide,  {200, 140, 255}, ActionId::Slide},
+    {"ARMA",    0.91f, 0.19f, 0.09f, &InputState::swap,   {255, 210, 80},  ActionId::Swap},
+    {"RECARGA", 0.70f, 0.60f, 0.09f, &InputState::reload, {120, 210, 255}, ActionId::Reload},
+    {"OMITIR",  0.50f, 0.90f, 0.07f, &InputState::skip,   {170, 150, 150}, ActionId::None},
 };
 constexpr int BUTTON_COUNT = sizeof(BUTTONS) / sizeof(BUTTONS[0]);
 
@@ -94,6 +98,7 @@ struct App {
 
     Touch touches[10];
     float turn = 0, lookUp = 0;
+    float clock = 0;
     bool latched[BUTTON_COUNT] = {};   // toques mas cortos que un cuadro
 };
 
@@ -227,20 +232,46 @@ void drawControls(App& app, CellBuffer& cells) {
     const FontLibrary& fonts = app.engine.fonts();
     const float aspect = static_cast<float>(app.width) / std::max(1, app.height);
 
+    const Game& game = app.engine.game();
+    const ActionId highlight = game.tutorialHighlight();
+    const float pulse = 0.5f + 0.5f * std::sin(app.clock * 8.0f);
+
     for (int i = 0; i < BUTTON_COUNT; ++i) {
         const Button& b = BUTTONS[i];
+
+        // "Omitir" solo existe mientras dura el tutorial.
+        if (b.action == &InputState::skip && !game.tutorialActive())
+            continue;
+
         int cx = static_cast<int>(b.x * cells.cols);
         int cy = static_cast<int>(b.y * cells.rows);
+        const bool lit = highlight != ActionId::None && b.id == highlight;
+        Pixel color = b.color;
+
+        if (lit) {
+            color = {static_cast<uint8_t>(b.color.r + (255 - b.color.r) * pulse),
+                     static_cast<uint8_t>(b.color.g + (255 - b.color.g) * pulse),
+                     static_cast<uint8_t>(b.color.b + (255 - b.color.b) * pulse)};
+
+            // Segundo aro mas grande que late para llamar la atencion.
+            for (int a = 0; a < 28; ++a) {
+                float t = a * 6.2831853f / 28.0f;
+                float r = b.radius * (1.25f + 0.15f * pulse);
+                cells.put(cx + static_cast<int>(std::lround(std::cos(t) * r * cells.cols / aspect)),
+                          cy + static_cast<int>(std::lround(std::sin(t) * r * cells.rows)),
+                          fonts.textGlyph(0, '*'), color);
+            }
+        }
 
         for (int a = 0; a < 20; ++a) {
             float t = a * 6.2831853f / 20.0f;
             int x = cx + static_cast<int>(std::lround(std::cos(t) * b.radius * cells.cols / aspect));
             int y = cy + static_cast<int>(std::lround(std::sin(t) * b.radius * cells.rows));
-            cells.put(x, y, fonts.textGlyph(0, 'o'), b.color);
+            cells.put(x, y, fonts.textGlyph(0, 'o'), color);
         }
 
         std::string label = b.label;
-        cells.print(fonts, 0, cx - static_cast<int>(label.size()) / 2, cy, label, b.color);
+        cells.print(fonts, 0, cx - static_cast<int>(label.size()) / 2, cy, label, color);
     }
 
     for (const Touch& t : app.touches) {
@@ -482,6 +513,15 @@ void android_main(android_app* android) {
 
     EngineConfig config;
     config.samples = 2;
+    config.labels.move = "PALANCA IZQ";
+    config.labels.look = "DEDO DERECHO";
+    config.labels.fire = "FUEGO";
+    config.labels.jump = "SALTO";
+    config.labels.dash = "DASH";
+    config.labels.slide = "BAJA";
+    config.labels.swap = "ARMA";
+    config.labels.reload = "RECARGA";
+    config.labels.skip = "OMITIR";
     std::string error;
     app.engineReady = app.engine.init(files, config, error);
 
@@ -515,6 +555,8 @@ void android_main(android_app* android) {
 
         if (!active)
             continue;
+
+        app.clock += std::min(dt, 0.05f);
 
         if (app.engineReady)
             app.engine.update(readInput(app), std::min(dt, 0.05f));

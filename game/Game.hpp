@@ -1,101 +1,193 @@
 #pragma once
 
+#include <string>
 #include <vector>
 
+#include "assets/Animation.hpp"
 #include "assets/Level.hpp"
 #include "core/Input.hpp"
+#include "math/Matrix4.hpp"
 #include "renderer/CellBuffer.hpp"
 #include "renderer/Framebuffer.hpp"
 #include "renderer/Rasterizer.hpp"
-#include "math/Matrix4.hpp"
 
 namespace ASCIIEngine {
 
+// Contadores de lo que ha hecho el jugador. El tutorial los usa como objetivos.
+struct Stats {
+    float moveTime = 0;
+    float lookAngle = 0;
+    int jumps = 0, dashes = 0, slides = 0, slams = 0, wallJumps = 0, pads = 0;
+    int shots = 0, reloads = 0, swaps = 0, kills = 0;
+};
+
 class Game {
 public:
-    void start(const Level* level);
-    void update(const InputState& input, float dt);
+    // withTutorial = false salta directamente a las oleadas.
+    void start(const Level* level, const ControlLabels& labels, bool withTutorial = true);
+    void setLabels(const ControlLabels& labels) { labels_ = labels; }
 
+    void update(const InputState& input, float dt);
     void renderWorld(Framebuffer& fb, float aspect) const;
     void renderHud(CellBuffer& cells, const FontLibrary& fonts) const;
 
-    int kills() const { return kills_; }
+    // --- consulta ---
+    int kills() const { return stats_.kills; }
     float health() const { return health_; }
     int wave() const { return wave_; }
     size_t enemiesAlive() const { return enemies_.size(); }
     const Vector3& position() const { return position_; }
+    float yaw() const { return yaw_; }
+    float pitch() const { return pitch_; }
+    int ammo() const { return ammo_.empty() ? 0 : ammo_[weapon_]; }
+    bool reloading() const { return weaponState_ == WeaponState::Reloading; }
+    int weaponIndex() const { return weapon_; }
+    const Stats& stats() const { return stats_; }
+    std::vector<Vector3> enemyPositions() const;
+
+    // --- tutorial ---
+    bool tutorialActive() const { return tutorialActive_; }
+    int tutorialStep() const { return tutorialStep_; }
+    int tutorialSteps() const;
+    float tutorialProgress() const;
+    ActionId tutorialHighlight() const;
+    void skipTutorial();
+
+    // Para pruebas.
+    void debugPlace(const Vector3& position, float yaw, float pitch);
 
 private:
+    enum class WeaponState { Ready, Reloading, SwapOut, SwapIn };
+    enum class EnemyState { Idle, Chase, Attack };
+
+    // Pose animada de un modelo con partes.
+    struct Animated {
+        int clip = -2;
+        float blend = 1.0f;
+        Pose last, prev;
+        std::vector<Matrix4> mats;
+    };
+
     struct Enemy {
-        int type;
+        int type = 0;
         Vector3 position;
-        float health;
+        Vector3 knock;
+        float health = 1;
         float yaw = 0;
-        float attackTimer = 0.5f;
-        float flash = 0;
         float fall = 0;
+        float flash = 0;
+        float cooldown = 0.5f;
+        float stateTime = 0;
+        float walkTime = 0;
+        float idleDelay = 0.8f;
+        bool alert = false;
+        bool hitDone = false;
+        EnemyState state = EnemyState::Idle;
+        Animated anim;
     };
 
     struct Particle {
-        Vector3 position;
-        Vector3 velocity;
-        Vector3 color;
-        float life;
-        float size;
-        float gravity;
+        Vector3 position, velocity, color;
+        float life, size, gravity;
         uint8_t tag;
     };
 
-    const Level* level_ = nullptr;
+    struct DynLight {
+        Vector3 position, color;
+        float radius, life, maxLife;
+    };
 
-    Vector3 position_;
-    Vector3 velocity_;
+    const Level* level_ = nullptr;
+    ControlLabels labels_;
+
+    // jugador
+    Vector3 position_, velocity_;
     float yaw_ = 0, pitch_ = 0;
-    float health_ = 100;
-    float stamina_ = 3;
-    bool grounded_ = false;
-    bool sliding_ = false;
-    bool slamming_ = false;
+    float health_ = 100, stamina_ = 3;
+    bool grounded_ = false, sliding_ = false, slamming_ = false;
     Vector3 wallNormal_;
     float wallTimer_ = 0;
     int wallJumps_ = 0;
     float dashTimer_ = 0;
     Vector3 dashDirection_;
+    float lastVy_ = 0;
+    float stepDistance_ = 0;
 
-    int weapon_ = 0;
-    float cooldown_ = 0;
-    float muzzle_ = 0;
-    float recoil_ = 0;
-    float bob_ = 0;
-    float hurt_ = 0;
-    float shake_ = 0;
-    float time_ = 0;
+    // camara
+    float eyeY_ = 1.55f, roll_ = 0, fov_ = 1.3f, kickPitch_ = 0, landDip_ = 0;
+    float bob_ = 0, shake_ = 0, hurt_ = 0, time_ = 0, speedFx_ = 0;
+    float swayX_ = 0, swayY_ = 0;
 
+    // arma
+    int weapon_ = 0, pendingWeapon_ = 0;
+    WeaponState weaponState_ = WeaponState::Ready;
+    float weaponTime_ = 0, cooldown_ = 0, fireTime_ = 9, muzzle_ = 0, hitMarker_ = 0;
+    bool ejected_ = false;
+    std::vector<int> ammo_;
+    Animated weaponAnim_;
+
+    // partida
+    Stats stats_;
     float style_ = 0;
-    int kills_ = 0;
     int wave_ = 1;
-    float waveTimer_ = 0;
+    float waveTimer_ = 0, banner_ = 0;
+    std::string bannerText_;
     uint32_t random_ = 0x1234567u;
-
     InputState previous_;
     std::vector<Enemy> enemies_;
     std::vector<Particle> particles_;
+    std::vector<DynLight> lights_;        // transitorias
+    std::vector<DynLight> frameLights_;   // transitorias + llamas (de este cuadro)
     uint8_t particleTag_ = 0;
 
-    float randomUnit();  // 0..1
-    void spawnWave();
-    void movePlayer(const InputState& input, float dt);
-    void updateEnemies(float dt);
-    void fire();
-    void burst(const Vector3& at, const Vector3& color, int count, float speed, float size);
+    // tutorial
+    bool tutorialActive_ = false;
+    int tutorialStep_ = 0;
+    Stats stepStart_;
+    float stepTime_ = 0;
+    float stepDone_ = -1;
+    int stepSpawned_ = 0;
 
-    // Mueve una caja (pies en p) chocando con los solidos.
-    // Devuelve true si toco el suelo; 'wall' recibe la normal de la pared.
+    float randomUnit();
+    Vector3 forward() const;
+    Vector3 eyePosition() const;
+    Matrix4 cameraRotation() const;
+    Matrix4 weaponBase() const;
+    Vector3 muzzleView() const;
+
+    void movePlayer(const InputState& input, float dt);
+    void updateWeapon(const InputState& input, float dt);
+    void updateCamera(const InputState& input, float dt);
+    void updateEnemies(float dt);
+    void updateEffects(float dt);
+    void updateTutorial(float dt);
+    void fire();
+    void startReload();
+    void spawnWave();
+    void spawnEnemy(int type, const Vector3& at, bool alert);
+    void beginStep();
+    void finishTutorial();
+    float stepProgress(const TutorialStep& step) const;
+
+    void emit(const Vector3& at, const Vector3& velocity, const Vector3& color,
+              float life, float size, float gravity);
+    void burst(const Vector3& at, const Vector3& color, int count, float speed, float size);
+    void dust(const Vector3& at, int count, float speed);
+    void addLight(const Vector3& at, const Vector3& color, float radius, float life);
+    Vector3 dynamicLight(const Vector3& position, const Vector3& normal,
+                         const Vector3& albedo) const;
+    void showBanner(const std::string& text, float seconds);
+
+    void poseEnemy(Enemy& e, float dt, int clip, float clipTime);
+    void poseWeapon(float dt);
+    static void advance(Animated& a, const Animation& anim, int clip, float clipTime,
+                        float dt, float blendTime);
+
     bool moveBox(Vector3& p, const Vector3& delta, float radius, float height,
                  Vector3* wall, bool* ceiling) const;
 
-    float eyeHeight() const { return sliding_ ? 0.8f : 1.55f; }
-    Vector3 forward() const;
+    void drawTutorial(CellBuffer& cells, const FontLibrary& fonts) const;
+    std::string expand(const std::string& text) const;
 };
 
 }

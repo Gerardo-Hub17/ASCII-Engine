@@ -1,9 +1,9 @@
 # ASCII Engine - Asset Formats
 
-Version: 0.1
+Version: 0.3
 Status: Initial specification
 
-## 0. Formatos implementados (v0.1)
+## 0. Formatos implementados (v0.3)
 
 ### Modelos: Wavefront OBJ + MTL
 Se exporta de Blender con Archivo > Exportar > Wavefront (.obj), con
@@ -11,6 +11,10 @@ Se exporta de Blender con Archivo > Exportar > Wavefront (.obj), con
 Se leen `v` (con colores `v x y z r g b`), `f` (cualquier poligono, se
 triangula), `usemtl` y `mtllib`. Las normales y UV se ignoran.
 Los modelos miran hacia -Z, con los pies en y = 0.
+
+**Partes animables:** cada objeto `o nombre` (o grupo `g nombre`) del OBJ es una
+parte que un `.aeanim` puede mover por separado (brazos, cabeza, piernas, cilindro
+del revolver...). Los triangulos sin `o` van a la parte `root`.
 
 Claves del `.mtl`:
 
@@ -34,11 +38,48 @@ Una orden por linea; `#` inicia un comentario. Unidades en metros, Y arriba.
     box x0 y0 z0 x1 y1 z1 material [nosolid]
     model <obj> x y z giro escala [solid]
     jumppad x y z fuerza
-    weapon nombre <obj> dano perdigones dispersion cadencia
-    enemytype nombre <obj> vida velocidad dano puntos
-    enemy tipo x y z
+    flame x y z  r g b  radio velocidad     luz de llama que parpadea
+    weapon nombre <obj> <aeanim> dano perdigones dispersion cadencia cargador recarga
+    enemytype nombre <obj> <aeanim> vida velocidad dano puntos [range=m] [sight=m] [hit=0..1]
+    enemy tipo x y z                        enemigos de las oleadas
+    tutorial <archivo.aetut>                tutorial que se juega al empezar
 
-La luz se calcula al cargar (por vertice). Las rutas son relativas a `assets/`.
+`recarga` son segundos. `hit` es el momento (0..1) de la animacion `attack` en que
+cae el golpe del enemigo; antes de eso el enemigo parpadea en rojo como aviso.
+
+La luz estatica se calcula al cargar (por vertice); las luces dinamicas (disparos,
+explosiones, llamas, impactos) se suman cada cuadro solo a lo que tienen cerca.
+Las rutas son relativas a `assets/`.
+
+### Animaciones: .aeanim
+Piezas rigidas con pivote, sin huesos de piel. Se genera con `tools/make_models.py`
+o se escribe a mano.
+
+    AEANIM 1
+    muzzle x y z                  (armas) punta del canon, para el fogonazo
+    part nombre px py pz [parent otra]   pivote de la parte (el padre se declara antes)
+    clip nombre loop|once duracion
+      key tiempo parte  rx ry rz  [tx ty tz]    (rotacion en grados, traslacion en metros;
+                                                 interpolacion suave entre keys)
+
+Clips que usa el juego. Arma: `idle walk fire reload swap_in swap_out`.
+Enemigo: `idle walk attack`. Si falta uno, se usa la pose de reposo.
+
+### Tutorial: .aetut
+
+    AETUT 1
+    step id
+    title TITULO
+    text una linea de texto (usa {move} {look} {fire} {jump} {dash} {slide} {swap} {reload} {skip})
+    highlight move|look|fire|jump|dash|slide|swap|reload
+    enemy tipo                    muestra la ficha (vida, velocidad, dano)
+    weapon nombre                 fuerza esa arma al empezar el paso
+    spawn tipo x y z              aparece un enemigo (alerta)
+    heal / refill                 vida / municion al empezar
+    goal wait|move|look|jump|dash|slide|slam|walljump|pad|fire|reload|swap|kill  cantidad
+    goal kill all                 matar a todos los que aparecen en el paso
+
+Los `{...}` se sustituyen por el nombre del control de cada plataforma.
 
 ## 1. 3D Models
 

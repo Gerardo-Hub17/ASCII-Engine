@@ -92,6 +92,16 @@ struct Matrix4 {
         return r;
     }
 
+    static Matrix4 rotationZ(float a) {
+        Matrix4 r = identity();
+        float c = std::cos(a), s = std::sin(a);
+        r.m[0] = c;
+        r.m[1] = s;
+        r.m[4] = -s;
+        r.m[5] = c;
+        return r;
+    }
+
     // Transforma un punto (w = 1). Solo para matrices afines.
     Vector3 transformPoint(const Vector3& p) const {
         return {

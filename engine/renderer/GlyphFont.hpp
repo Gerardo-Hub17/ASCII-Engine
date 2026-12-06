@@ -41,6 +41,10 @@ public:
 
     // Indice de atlas para un caracter de texto (cae en '?' o vacio).
     uint16_t textGlyph(int fontId, char c) const;
+    uint16_t textGlyphCp(int fontId, uint32_t codepoint) const;   // Latin-1
+
+    // Busca cualquier codepoint (bordes, bloques...). 0 si la fuente no lo tiene.
+    uint16_t glyphFor(int fontId, uint32_t codepoint) const;
 
     int atlasWidth() const { return ATLAS_COLUMNS * GLYPH_W; }
     int atlasHeight() const;                  // multiplo de 8

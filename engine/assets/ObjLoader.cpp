@@ -134,12 +134,29 @@ int Level::loadMesh(const FileSystem& fs, FontLibrary& fonts,
     std::vector<Vector3> positions;
     std::vector<Vector3> colors;
     uint16_t material = 0;
+    uint8_t part = 0;
 
     LineReader reader(text);
     std::vector<std::string> w;
 
     while (reader.next(w)) {
-        if (w[0] == "v" && w.size() >= 4) {
+        if ((w[0] == "o" || w[0] == "g") && w.size() > 1) {
+            size_t found = 0;
+
+            while (found < mesh.parts.size() && mesh.parts[found] != w[1])
+                ++found;
+
+            if (found == mesh.parts.size()) {
+                if (mesh.parts.size() >= 32) {
+                    error = path + ": demasiadas partes (maximo 32)";
+                    return -1;
+                }
+
+                mesh.parts.push_back(w[1]);
+            }
+
+            part = static_cast<uint8_t>(found);
+        } else if (w[0] == "v" && w.size() >= 4) {
             positions.push_back(readVector(w, 1));
             colors.push_back(w.size() >= 7 ? readVector(w, 4) : Vector3(1, 1, 1));
         } else if (w[0] == "mtllib" && w.size() > 1) {
@@ -175,6 +192,7 @@ int Level::loadMesh(const FileSystem& fs, FontLibrary& fonts,
                 }
 
                 t.material = material;
+                t.part = part;
                 mesh.triangles.push_back(t);
             }
         }
@@ -200,6 +218,71 @@ int Level::loadMesh(const FileSystem& fs, FontLibrary& fonts,
 
     meshes.push_back(std::move(mesh));
     return static_cast<int>(meshes.size()) - 1;
+}
+
+}
+
+namespace ASCIIEngine {
+
+int Level::loadAnimation(const FileSystem& fs, const std::string& path, std::string& error) {
+    for (size_t i = 0; i < animations.size(); ++i)
+        if (animations[i].path == path)
+            return static_cast<int>(i);
+
+    std::string text;
+
+    if (!fs.read(path, text)) {
+        error = "no se pudo leer " + path;
+        return -1;
+    }
+
+    Animation a;
+
+    if (!a.parse(text, path, error))
+        return -1;
+
+    animations.push_back(std::move(a));
+    return static_cast<int>(animations.size()) - 1;
+}
+
+bool Level::loadRig(const FileSystem& fs, FontLibrary& fonts, const std::string& meshPath,
+                    const std::string& animPath, Rig& out, std::string& error) {
+    out.mesh = loadMesh(fs, fonts, meshPath, error);
+
+    if (out.mesh < 0)
+        return false;
+
+    out.anim = loadAnimation(fs, animPath, error);
+
+    if (out.anim < 0)
+        return false;
+
+    const Mesh& mesh = meshes[out.mesh];
+    const Animation& anim = animations[out.anim];
+    out.partMap.assign(mesh.parts.size(), 0);
+
+    for (size_t i = 0; i < mesh.parts.size(); ++i) {
+        int part = anim.findPart(mesh.parts[i]);
+        out.partMap[i] = part < 0 ? 0 : part;
+    }
+
+    return true;
+}
+
+int Level::findEnemyType(const std::string& name) const {
+    for (size_t i = 0; i < enemyTypes.size(); ++i)
+        if (enemyTypes[i].name == name)
+            return static_cast<int>(i);
+
+    return -1;
+}
+
+int Level::findWeapon(const std::string& name) const {
+    for (size_t i = 0; i < weapons.size(); ++i)
+        if (weapons[i].name == name)
+            return static_cast<int>(i);
+
+    return -1;
 }
 
 }

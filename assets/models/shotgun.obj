@@ -1,4 +1,4 @@
-# Escopeta en primera persona (canon hacia -Z)
+# Escopeta en primera persona (canon hacia -Z) con partes
 mtllib models.mtl
 v -0.080 0.000 -0.620
 v -0.080 0.000 -0.050
@@ -192,6 +192,7 @@ v -0.093 0.000 0.060
 v 0.093 0.000 0.060
 v 0.093 0.030 0.060
 v -0.093 0.030 0.060
+o barrels
 usemtl gun_metal
 f 1 2 3 4
 f 5 6 7 8
@@ -220,13 +221,7 @@ f 81 82 83 84
 f 85 86 87 88
 f 89 90 91 92
 f 93 94 95 96
-usemtl gun_wood
-f 97 98 99 100
-f 101 102 103 104
-f 105 106 107 108
-f 109 110 111 112
-f 113 114 115 116
-f 117 118 119 120
+o body
 usemtl gun_dark
 f 121 122 123 124
 f 125 126 127 128
@@ -248,3 +243,11 @@ f 177 178 179 180
 f 181 182 183 184
 f 185 186 187 188
 f 189 190 191 192
+o forend
+usemtl gun_wood
+f 97 98 99 100
+f 101 102 103 104
+f 105 106 107 108
+f 109 110 111 112
+f 113 114 115 116
+f 117 118 119 120

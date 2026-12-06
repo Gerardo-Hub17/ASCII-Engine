@@ -51,14 +51,25 @@ model models/pillar.obj  -10 0  12   45 1 solid
 model models/pillar.obj   10 0  12    0 1 solid
 model models/obelisk.obj   0 0  -2   45 1 solid
 
-# arma: nombre modelo  dano perdigones dispersion cadencia
-weapon Revolver models/revolver.obj  1.5  1 0.0   0.35
-weapon Escopeta models/shotgun.obj   0.55 9 0.09  0.9
+# llamas que parpadean (luces dinamicas): x y z   r g b   radio velocidad
+flame -10 3.6 -10    1.0 0.45 0.12   9 7
+flame  10 3.6 -10    1.0 0.45 0.12   9 8
+flame -10 3.6  12    0.9 0.35 0.15   9 6
+flame  10 3.6  12    0.9 0.35 0.15   9 9
+flame   0 4.6  -2    1.0 0.2  0.35  10 5
 
-# tipo: nombre modelo  vida velocidad dano puntos
-enemytype husk  models/demon.obj  3 4.2 10 35
-enemytype brute models/brute.obj  9 2.4 22 90
+# arma: nombre modelo animacion  dano perdigones dispersion cadencia cargador recarga
+weapon Revolver models/revolver.obj models/revolver.aeanim  1.5 1 0.0  0.35 6 1.5
+weapon Escopeta models/shotgun.obj  models/shotgun.aeanim   0.55 9 0.09 0.9 2 1.9
 
+# tipo: nombre modelo animacion  vida velocidad dano puntos [range= sight= hit=]
+enemytype husk  models/demon.obj models/demon.aeanim 3 4.2 10 35 range=1.9 hit=0.55
+enemytype brute models/brute.obj models/brute.aeanim 9 2.4 22 90 range=2.4 hit=0.6
+
+# El primer mapa es el tutorial: al terminarlo empiezan las oleadas.
+tutorial tutorials/basico.aetut
+
+# enemigos de las oleadas (aparecen cuando acaba el tutorial)
 enemy husk  -4 0   4
 enemy husk   5 0   1
 enemy husk  -8 0 -15

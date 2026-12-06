@@ -37,6 +37,9 @@ Nada de geometria va en el codigo.
 
 - `assets/maps/*.aemap`: nivel (cajas, luces, cielo, niebla, armas, enemigos, modelos).
 - `assets/models/*.obj` + `.mtl`: modelos exportados de Blender (Wavefront). Los colores de vertice se respetan.
+  Cada objeto (`o`) del OBJ es una parte que se puede animar.
+- `assets/models/*.aeanim`: animaciones (arma: reposo, caminar, disparo, recarga, cambio; enemigos: reposo, caminar, ataque).
+- `assets/tutorials/*.aetut`: guion del tutorial (pasos, textos, objetivos, enemigos).
 - `assets/fonts/*.aefont`: tipografias.
 
 Claves extra en el `.mtl`: `ae_font`, `ae_outline`, `ae_pattern` (`grid|brick|noise|stripes`), `ae_double`, `Ke`.
@@ -67,8 +70,18 @@ Wii: copia la carpeta `apps/` del artefacto a la SD.
 | Saltar | A | B / A | SALTO | Espacio |
 | Dash | Z | ZL / B | DASH | E |
 | Golpe al suelo (aire) / deslizar | C | Y / L | BAJA | C |
-| Cambiar arma | + o - | X / Y | ARMA | Q |
+| Cambiar arma | + | X / Y | ARMA | Q |
+| Recargar | - | A / X | RECARGA | R |
+| Omitir tutorial | + y - a la vez | + y - a la vez / Z | OMITIR | P |
 | Salir | HOME | HOME / START | atras | X |
+
+El primer mapa es el **tutorial**: te enseña cada control mientras lo usas (el control
+se resalta y la barra avanza al hacerlo), luego las armas y los enemigos. Al terminar
+empiezan las oleadas. En terminal, `--tutorial 0` lo salta.
+
+Animacion y efectos: balanceo y paso al caminar, inclinacion al esquivar, FOV al correr,
+retroceso y fogonazo al disparar, recarga animada, cambio de arma con bajada/subida,
+luces dinamicas (disparos, impactos, dash, llamas) y enemigos que se preparan, atacan y caminan.
 
 Pistas del juego: el dash te hace invulnerable un instante, la sangre cura si estas cerca,
 y las oleadas crecen. Salto en pared: pegate a una pared y salta (hasta 3 veces en el aire).

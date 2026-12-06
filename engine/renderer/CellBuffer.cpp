@@ -1,5 +1,7 @@
 #include "CellBuffer.hpp"
 
+#include "Utf8.hpp"
+
 namespace ASCIIEngine {
 
 void CellBuffer::put(int x, int y, uint16_t glyph, Pixel fg) {
@@ -14,8 +16,19 @@ void CellBuffer::put(int x, int y, uint16_t glyph, Pixel fg) {
 
 void CellBuffer::print(const FontLibrary& fonts, int font, int x, int y,
                        const std::string& text, Pixel fg) {
-    for (size_t i = 0; i < text.size(); ++i)
-        put(x + static_cast<int>(i), y, fonts.textGlyph(font, text[i]), fg);
+    std::vector<uint32_t> cps = utf8Decode(text);
+
+    for (size_t i = 0; i < cps.size(); ++i)
+        put(x + static_cast<int>(i), y, fonts.textGlyphCp(font, cps[i]), fg);
+}
+
+void CellBuffer::fillRect(int x, int y, int w, int h, Pixel bg) {
+    for (int j = 0; j < h; ++j)
+        for (int i = 0; i < w; ++i)
+            if (Cell* c = at(x + i, y + j)) {
+                c->glyph = 0;
+                c->bg = bg;
+            }
 }
 
 void CellBuffer::printBig(const FontLibrary& fonts, int shapeFont, int x, int y,

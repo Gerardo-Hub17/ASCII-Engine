@@ -229,8 +229,37 @@ float axis(int pos, int min, int center, int max) {
     return deadZone(static_cast<float>(pos - center) / range, 0.18f);
 }
 
-void readInput(InputState& in, float dt) {
+// Mando en uso: decide como se llaman los controles en el tutorial.
+enum PadMode { MODE_GAMECUBE, MODE_CLASSIC, MODE_NUNCHUK, MODE_WIIMOTE };
+
+ControlLabels labelsFor(PadMode mode) {
+    ControlLabels l;
+
+    switch (mode) {
+    case MODE_CLASSIC:
+        l.move = "STICK IZQ"; l.look = "STICK DER"; l.fire = "ZR"; l.jump = "B";
+        l.dash = "ZL"; l.slide = "Y"; l.swap = "X"; l.reload = "A"; l.skip = "+ y -";
+        break;
+    case MODE_NUNCHUK:
+        l.move = "STICK"; l.look = "PUNTERO"; l.fire = "B"; l.jump = "A";
+        l.dash = "Z"; l.slide = "C"; l.swap = "+"; l.reload = "-"; l.skip = "+ y -";
+        break;
+    case MODE_WIIMOTE:
+        l.move = "CRUCETA"; l.look = "PUNTERO"; l.fire = "B"; l.jump = "A";
+        l.dash = "1"; l.slide = "2"; l.swap = "+"; l.reload = "-"; l.skip = "+ y -";
+        break;
+    default:
+        l.move = "STICK"; l.look = "STICK C"; l.fire = "R"; l.jump = "A";
+        l.dash = "B"; l.slide = "L"; l.swap = "Y"; l.reload = "X"; l.skip = "Z";
+        break;
+    }
+
+    return l;
+}
+
+PadMode readInput(InputState& in, float dt) {
     in = InputState{};
+    PadMode mode = MODE_GAMECUBE;
     const float turnSpeed = 3.0f * dt;
     const float lookSpeed = 2.0f * dt;
 
@@ -247,6 +276,8 @@ void readInput(InputState& in, float dt) {
     in.dash = pad & PAD_BUTTON_B;
     in.slide = pad & PAD_TRIGGER_L;
     in.swap = pad & PAD_BUTTON_Y;
+    in.reload = pad & PAD_BUTTON_X;
+    in.skip = pad & PAD_TRIGGER_Z;
 
     if (pad & PAD_BUTTON_START)
         running = false;
@@ -257,9 +288,10 @@ void readInput(InputState& in, float dt) {
     WPADData* data = WPAD_Data(WPAD_CHAN_0);
 
     if (!data || data->err != WPAD_ERR_NONE)
-        return;
+        return mode;
 
     if (data->exp.type == WPAD_EXP_CLASSIC) {
+        mode = MODE_CLASSIC;
         const classic_ctrl_t& cc = data->exp.classic;
 
         in.moveX += axis(cc.ljs.pos.x, cc.ljs.min.x, cc.ljs.center.x, cc.ljs.max.x);
@@ -271,10 +303,14 @@ void readInput(InputState& in, float dt) {
         in.dash |= (held & WPAD_CLASSIC_BUTTON_ZL) != 0;
         in.slide |= (held & WPAD_CLASSIC_BUTTON_Y) != 0;
         in.swap |= (held & WPAD_CLASSIC_BUTTON_X) != 0;
+        in.reload |= (held & WPAD_CLASSIC_BUTTON_A) != 0;
+        in.skip |= (held & WPAD_CLASSIC_BUTTON_PLUS) && (held & WPAD_CLASSIC_BUTTON_MINUS);
 
         if (held & WPAD_CLASSIC_BUTTON_HOME)
             running = false;
     } else {
+        mode = data->exp.type == WPAD_EXP_NUNCHUK ? MODE_NUNCHUK : MODE_WIIMOTE;
+
         if (data->exp.type == WPAD_EXP_NUNCHUK) {
             const joystick_t& js = data->exp.nunchuk.js;
 
@@ -301,7 +337,11 @@ void readInput(InputState& in, float dt) {
 
         in.fire |= (held & WPAD_BUTTON_B) != 0;
         in.jump |= (held & WPAD_BUTTON_A) != 0;
-        in.swap |= (held & (WPAD_BUTTON_PLUS | WPAD_BUTTON_MINUS)) != 0;
+        // + y - a la vez omiten el tutorial; por separado cambian de arma y recargan.
+        const bool plus = (held & WPAD_BUTTON_PLUS) != 0, minus = (held & WPAD_BUTTON_MINUS) != 0;
+        in.skip |= plus && minus;
+        in.swap |= plus && !minus;
+        in.reload |= minus && !plus;
 
         if (held & WPAD_BUTTON_HOME)
             running = false;
@@ -311,6 +351,7 @@ void readInput(InputState& in, float dt) {
     if (in.moveX < -1) in.moveX = -1;
     if (in.moveY > 1) in.moveY = 1;
     if (in.moveY < -1) in.moveY = -1;
+    return mode;
 }
 
 void showError(const std::string& error) {
@@ -367,6 +408,8 @@ int main(int, char**) {
     uploadAtlas(engine.fonts());
 
     u64 last = gettime();
+    PadMode shownMode = MODE_GAMECUBE;
+    engine.setLabels(labelsFor(shownMode));
 
     while (running) {
         u64 now = gettime();
@@ -377,7 +420,13 @@ int main(int, char**) {
             dt = 0.05f;
 
         InputState input;
-        readInput(input, dt);
+        PadMode mode = readInput(input, dt);
+
+        if (mode != shownMode) {
+            shownMode = mode;
+            engine.setLabels(labelsFor(mode));
+        }
+
         engine.update(input, dt);
         present(engine.render());
     }
