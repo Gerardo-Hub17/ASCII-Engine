@@ -7,3 +7,7 @@ cmake-build-*/
 *.elf
 *.apk
 .DS_Store
+.gradle/
+.cxx/
+local.properties
+__pycache__/

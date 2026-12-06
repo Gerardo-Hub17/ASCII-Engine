@@ -1,0 +1,75 @@
+# Claves propias del motor:
+#   ae_font <nombre>          tipografia con la que se dibuja (assets/fonts)
+#   ae_outline 1              contorno con - | / \
+#   ae_pattern <tipo> <esc>   grid | brick | noise | stripes
+#   Ke r g b                  emisivo (brilla sin luz)
+
+newmtl flesh
+Kd 0.85 0.20 0.14
+ae_font gothic
+ae_outline 1
+ae_pattern noise 1.0
+
+newmtl flesh_dark
+Kd 0.48 0.08 0.14
+ae_font gothic
+ae_outline 1
+
+newmtl armor
+Kd 0.30 0.34 0.55
+ae_font blocks
+ae_outline 1
+ae_pattern noise 1.0
+
+newmtl bone
+Kd 0.95 0.88 0.65
+ae_font runes
+ae_outline 1
+
+newmtl eye
+Kd 1.0 0.95 0.2
+Ke 0.6 0.6 0.6
+ae_font shapes
+
+newmtl eye_blue
+Kd 0.2 0.95 1.0
+Ke 0.6 0.6 0.6
+ae_font shapes
+
+newmtl gun_metal
+Kd 0.62 0.68 0.80
+ae_font terminal
+ae_outline 1
+
+newmtl gun_dark
+Kd 0.25 0.27 0.34
+ae_font blocks
+ae_outline 1
+
+newmtl gun_wood
+Kd 0.62 0.34 0.14
+ae_font lines
+ae_outline 1
+
+newmtl gun_glow
+Kd 0.15 0.9 1.0
+Ke 0.5 0.5 0.5
+ae_font braille
+
+newmtl stone
+Kd 0.52 0.46 0.44
+ae_font blocks
+ae_outline 1
+ae_pattern noise 1.0
+
+newmtl rune_stone
+Kd 0.50 0.36 0.52
+ae_font runes
+ae_outline 1
+ae_pattern brick 1.4
+
+newmtl rune_glow
+Kd 1.0 0.28 0.55
+Ke 0.5 0.5 0.5
+ae_font runes
+ae_outline 1
