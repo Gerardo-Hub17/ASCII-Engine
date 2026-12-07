@@ -56,6 +56,92 @@ class Obj:
         for i in range(4):
             self.poly(part, mat, [ring[i], ring[(i + 1) % 4], tip], c)
 
+
+    # ---- formas redondeadas -------------------------------------------
+    def ellipsoid(self, part, mat, c, r, seg=7, rings=4, squash=None):
+        """Esfera escalada (radios rx, ry, rz). `squash` = rotacion simple opcional."""
+        rx, ry, rz = r if isinstance(r, tuple) else (r, r, r)
+        rows = []
+        for i in range(rings + 1):
+            phi = math.pi * i / rings
+            if i in (0, rings):
+                rows.append([(c[0], c[1] + ry * math.cos(phi), c[2])])
+                continue
+            ring = []
+            for j in range(seg):
+                th = 2 * math.pi * j / seg
+                ring.append((c[0] + rx * math.sin(phi) * math.cos(th),
+                             c[1] + ry * math.cos(phi),
+                             c[2] + rz * math.sin(phi) * math.sin(th)))
+            rows.append(ring)
+        for i in range(rings):
+            a, b = rows[i], rows[i + 1]
+            for j in range(seg):
+                k = (j + 1) % seg
+                if len(a) == 1:
+                    self.poly(part, mat, [a[0], b[k], b[j]], c)
+                elif len(b) == 1:
+                    self.poly(part, mat, [a[j], a[k], b[0]], c)
+                else:
+                    self.poly(part, mat, [a[j], a[k], b[k], b[j]], c)
+
+    def tube(self, part, mat, path, sides=5, caps=True):
+        """Tubo que sigue una linea. path = [(x, y, z, radio), ...]; radio 0 = punta."""
+        def norm(v):
+            l = math.sqrt(sum(x * x for x in v)) or 1.0
+            return [x / l for x in v]
+
+        def cross(a, b):
+            return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+
+        rings = []
+        for i, p in enumerate(path):
+            a = path[max(0, i - 1)]
+            b = path[min(len(path) - 1, i + 1)]
+            t = norm([b[0] - a[0], b[1] - a[1], b[2] - a[2]])
+            ref = [0, 1, 0] if abs(t[1]) < 0.9 else [1, 0, 0]
+            u = norm(cross(t, ref))
+            v = cross(t, u)
+            r = p[3]
+            if r <= 0:
+                rings.append([(p[0], p[1], p[2])])
+            else:
+                rings.append([(p[0] + (u[0] * math.cos(2 * math.pi * j / sides) + v[0] * math.sin(2 * math.pi * j / sides)) * r,
+                               p[1] + (u[1] * math.cos(2 * math.pi * j / sides) + v[1] * math.sin(2 * math.pi * j / sides)) * r,
+                               p[2] + (u[2] * math.cos(2 * math.pi * j / sides) + v[2] * math.sin(2 * math.pi * j / sides)) * r)
+                              for j in range(sides)])
+        for i in range(len(path) - 1):
+            a, b = rings[i], rings[i + 1]
+            mid = tuple((path[i][k] + path[i + 1][k]) / 2 for k in range(3))
+            for j in range(sides):
+                k = (j + 1) % sides
+                if len(b) == 1:
+                    self.poly(part, mat, [a[j], a[k], b[0]], mid)
+                elif len(a) == 1:
+                    self.poly(part, mat, [a[0], b[k], b[j]], mid)
+                else:
+                    self.poly(part, mat, [a[j], a[k], b[k], b[j]], mid)
+        if caps:
+            for idx, ring in ((0, rings[0]), (len(path) - 1, rings[-1])):
+                if len(ring) < 3:
+                    continue
+                c = path[idx][:3]
+                inner = path[1][:3] if idx == 0 else path[-2][:3]
+                for j in range(sides):
+                    self.poly(part, mat, [c, ring[j], ring[(j + 1) % sides]], inner)
+
+    def horn(self, part, mat, base, tip, bend, r, sides=5, steps=3):
+        """Cuerno/puas curvos: del punto base a la punta, doblados hacia `bend`."""
+        path = []
+        for i in range(steps + 1):
+            t = i / steps
+            curve = math.sin(t * math.pi * 0.5) ** 2 if False else (t * t)
+            path.append((base[0] + (tip[0] - base[0]) * t + bend[0] * curve,
+                         base[1] + (tip[1] - base[1]) * t + bend[1] * curve,
+                         base[2] + (tip[2] - base[2]) * t + bend[2] * curve,
+                         r * (1 - t) if i < steps else 0))
+        self.tube(part, mat, path, sides)
+
     def save(self, path, comment):
         out = ['# ' + comment, 'mtllib models.mtl']
         out += ['v %.3f %.3f %.3f' % p for p in self.v]
@@ -94,127 +180,218 @@ class Anim:
 
 
 def demon(out):
+    """Husk: cazador ligero y encorvado, patas de ave, cuernos curvos y dos lanzas
+    de hueso en las manos. Embiste como un toro."""
     d = Obj()
+
+    # Tronco: pelvis, vientre, pecho de toro con joroba y espinas dorsales.
+    d.ellipsoid('torso', 'flesh_dark', (0, 0.98, 0.12), (0.27, 0.23, 0.30), 6, 3)
+    d.ellipsoid('torso', 'flesh_dark', (0, 1.13, -0.06), (0.25, 0.26, 0.30), 6, 3)
+    d.ellipsoid('torso', 'flesh', (0, 1.34, -0.30), (0.40, 0.34, 0.37), 7, 4)
+    d.ellipsoid('torso', 'flesh', (0, 1.54, -0.16), (0.25, 0.17, 0.29), 6, 3)
+    d.tube('torso', 'flesh_dark', [(0, 1.40, -0.52, 0.19), (0, 1.36, -0.74, 0.14)], 5)
+    d.ellipsoid('torso', 'eye', (0, 1.30, -0.64), (0.07, 0.10, 0.04), 5, 2)
+    for y, z in ((1.66, -0.06), (1.58, 0.12), (1.40, 0.28)):
+        d.horn('torso', 'bone', (0, y, z), (0, y + 0.30, z + 0.24), (0, 0.04, 0.08), 0.06, 4, 2)
+
+    # Cola con punta de hueso.
+    d.tube('tail', 'flesh_dark', [(0, 1.0, 0.3, 0.10), (0, 0.9, 0.62, 0.075), (0, 0.97, 0.94, 0.05)], 5)
+    d.horn('tail', 'bone', (0, 0.97, 0.94), (0, 1.12, 1.3), (0, 0.06, 0.1), 0.06, 4, 2)
+
+    # Cabeza con hocico y cuernos largos hacia adelante.
+    d.ellipsoid('head', 'flesh_dark', (0, 1.25, -0.93), (0.17, 0.16, 0.22), 6, 3)
+    d.ellipsoid('head', 'flesh', (0, 1.16, -1.12), (0.10, 0.08, 0.14), 5, 3)
+    for sx in (-1, 1):
+        d.ellipsoid('head', 'eye', (sx * 0.10, 1.30, -1.04), (0.04, 0.03, 0.03), 4, 2)
+        d.tube('head', 'bone', [(sx * 0.12, 1.33, -0.88, 0.065), (sx * 0.25, 1.43, -0.96, 0.055),
+                                (sx * 0.34, 1.40, -1.16, 0.04), (sx * 0.29, 1.30, -1.40, 0.0)], 5)
+
     for sx, side in ((-1, 'l'), (1, 'r')):
-        d.box('leg_' + side, 'flesh_dark', sx * 0.28 - 0.11, 0.0, -0.12, sx * 0.28 + 0.11, 0.75, 0.12)
-        d.box('arm_' + side, 'flesh', sx * 0.55 - 0.1, 0.7, -0.5, sx * 0.55 + 0.1, 0.92, 0.05)
-        d.box('arm_' + side, 'flesh', sx * 0.55 - 0.1, 0.85, -0.1, sx * 0.55 + 0.1, 1.42, 0.1)
-        d.spike('arm_' + side, 'bone', (sx * 0.55, 0.8, -0.5), (sx * 0.55, 0.72, -0.78), 0.08)
-        d.spike('head', 'bone', (sx * 0.17, 1.86, 0), (sx * 0.42, 2.18, -0.05), 0.08)
-        d.box('head', 'eye', sx * 0.11 - 0.055, 1.66, -0.245, sx * 0.11 + 0.055, 1.74, -0.22)
-    d.box('torso', 'flesh_dark', -0.3, 0.72, -0.18, 0.3, 0.95, 0.18)
-    d.box('torso', 'flesh', -0.32, 0.95, -0.2, 0.32, 1.45, 0.2, top=1.35)
-    d.box('head', 'flesh_dark', -0.22, 1.45, -0.22, 0.22, 1.9, 0.22)
-    d.box('head', 'bone', -0.12, 1.5, -0.24, 0.12, 1.56, -0.22)
-    d.box('torso', 'eye', -0.07, 1.12, -0.275, 0.07, 1.28, -0.2)
-    d.save(os.path.join(out, 'demon.obj'), 'Demonio basico (mira hacia -Z) con partes')
+        arm, leg = 'arm_' + side, 'leg_' + side
+        # Brazo corto con una lanza de hueso en la punta (cuelga hacia abajo y
+        # al embestir se levanta hacia adelante).
+        d.ellipsoid(arm, 'flesh', (sx * 0.45, 1.38, -0.30), (0.13, 0.13, 0.14), 5, 3)
+        d.tube(arm, 'flesh', [(sx * 0.45, 1.38, -0.30, 0.10), (sx * 0.52, 1.06, -0.32, 0.085),
+                              (sx * 0.50, 0.78, -0.42, 0.07)], 5)
+        d.tube(arm, 'bone', [(sx * 0.50, 0.78, -0.42, 0.075), (sx * 0.49, 0.50, -0.50, 0.05),
+                             (sx * 0.48, 0.14, -0.58, 0.0)], 5)
 
-    a = Anim('Demonio: idle, walk, attack')
-    a.part('torso', 0, 0.8, 0)
-    a.part('head', 0, 1.5, 0, 'torso')
-    a.part('arm_l', -0.55, 1.38, 0, 'torso')
-    a.part('arm_r', 0.55, 1.38, 0, 'torso')
-    a.part('leg_l', -0.28, 0.75, 0)
-    a.part('leg_r', 0.28, 0.75, 0)
+        # Pata de ave: el muslo va hacia adelante, la canilla hacia atras.
+        d.tube(leg, 'flesh_dark', [(sx * 0.20, 0.98, 0.12, 0.14), (sx * 0.23, 0.66, -0.06, 0.105)], 5)
+        d.tube(leg, 'flesh_dark', [(sx * 0.23, 0.66, -0.06, 0.10), (sx * 0.23, 0.28, 0.16, 0.06)], 5)
+        d.ellipsoid(leg, 'flesh_dark', (sx * 0.23, 0.06, 0.0), (0.08, 0.06, 0.2), 5, 3)
+        d.tube(leg, 'bone', [(sx * 0.23, 0.07, -0.16, 0.05), (sx * 0.23, 0.03, -0.42, 0.0)], 4)
+    d.save(os.path.join(out, 'demon.obj'), 'Husk: cazador encorvado con cuernos y lanzas (mira hacia -Z)')
 
-    a.clip('idle', True, 2.4)
-    for t, br, look in ((0, 0, 0), (1.2, 1, 10), (2.4, 0, 0)):
-        a.key(t, 'torso', -4 + br * 2, 0, 0, 0, 0.014 * br, 0)
-        a.key(t, 'head', -2 * br, look, 0)
-        a.key(t, 'arm_l', 5 - br * 8, 0, -4 + br * 2)
-        a.key(t, 'arm_r', 5 - br * 8, 0, 4 - br * 2)
+    a = Anim('Husk: idle, walk, windup, charge, recover')
+    a.part('torso', 0, 1.0, 0.1)
+    a.part('head', 0, 1.35, -0.7, 'torso')
+    a.part('arm_l', -0.45, 1.38, -0.3, 'torso')
+    a.part('arm_r', 0.45, 1.38, -0.3, 'torso')
+    a.part('tail', 0, 1.0, 0.3, 'torso')
+    a.part('leg_l', -0.2, 0.98, 0.12)
+    a.part('leg_r', 0.2, 0.98, 0.12)
 
-    a.clip('walk', True, 0.56)
+    a.clip('idle', True, 2.2)
+    for t, b in ((0, 0), (1.1, 1), (2.2, 0)):
+        a.key(t, 'torso', -4 - b * 2.5, 0, 0, 0, 0.012 * b, 0)
+        a.key(t, 'head', -6 + b * 3, -8 + 16 * b, 0)
+        a.key(t, 'arm_l', 16 + b * 6, 0, -5)
+        a.key(t, 'arm_r', 16 + b * 6, 0, 5)
+        a.key(t, 'tail', 0, -14 + 28 * b, 0)
+
+    # Trote rapido, inclinado hacia adelante.
+    a.clip('walk', True, 0.4)
     n = 8
     for i in range(n + 1):
-        t = 0.56 * i / n
+        t = 0.4 * i / n
         ph = 2 * math.pi * i / n
-        s = math.sin(ph)
-        a.key(t, 'leg_l', 40 * s)
-        a.key(t, 'leg_r', -40 * s)
-        a.key(t, 'arm_l', -32 * s, 0, -5)
-        a.key(t, 'arm_r', 32 * s, 0, 5)
-        a.key(t, 'torso', -12, 7 * s, 0, 0, 0.035 * math.cos(2 * ph), 0)
-        a.key(t, 'head', 8, -5 * s, 0)
+        s_, c2 = math.sin(ph), math.cos(2 * ph)
+        a.key(t, 'torso', -18, 7 * s_, 3 * s_, 0, 0.05 * c2, 0)
+        a.key(t, 'head', 14, -6 * s_, 0)
+        a.key(t, 'leg_l', 52 * s_, 0, 0, 0, max(0, 0.08 * math.cos(ph)), 0)
+        a.key(t, 'leg_r', -52 * s_, 0, 0, 0, max(0, -0.08 * math.cos(ph)), 0)
+        a.key(t, 'arm_l', 28 - 42 * s_, 0, -4)
+        a.key(t, 'arm_r', 28 + 42 * s_, 0, 4)
+        a.key(t, 'tail', -10, 22 * s_, 0)
 
-    a.clip('attack', False, 0.75)
-    a.key(0.0, 'torso', -4)
-    a.key(0.0, 'arm_l', 5); a.key(0.0, 'arm_r', 5)
-    a.key(0.30, 'torso', 14, 0, 0, 0, 0, 0.06)
-    a.key(0.30, 'arm_l', 85, 0, 12); a.key(0.30, 'arm_r', 85, 0, -12)
-    a.key(0.30, 'head', -14)
-    a.key(0.30, 'leg_l', -12); a.key(0.30, 'leg_r', 10)
-    a.key(0.40, 'torso', -30, 0, 0, 0, -0.03, -0.32)
-    a.key(0.40, 'arm_l', -35, 0, -4); a.key(0.40, 'arm_r', -35, 0, 4)
-    a.key(0.40, 'head', 18)
-    a.key(0.40, 'leg_l', 28); a.key(0.40, 'leg_r', -20)
-    a.key(0.52, 'torso', -26, 0, 0, 0, -0.02, -0.28)
-    a.key(0.52, 'arm_l', -30); a.key(0.52, 'arm_r', -30)
-    a.key(0.52, 'head', 14)
-    a.key(0.52, 'leg_l', 24); a.key(0.52, 'leg_r', -18)
-    a.key(0.75, 'torso', -4)
-    a.key(0.75, 'arm_l', 5); a.key(0.75, 'arm_r', 5)
+    # Preparacion: se agacha como un corredor en la salida y rasca el suelo.
+    a.clip('windup', False, 0.75)
+    a.key(0.0, 'torso', -6); a.key(0.0, 'head', -6); a.key(0.0, 'arm_l', 16); a.key(0.0, 'arm_r', 16)
+    a.key(0.22, 'torso', -30, 0, 0, 0, -0.24, -0.04)
+    a.key(0.22, 'head', 10, 0, 0)
+    a.key(0.22, 'arm_l', -28, 0, -10); a.key(0.22, 'arm_r', -28, 0, 10)
+    a.key(0.22, 'leg_l', -52, 0, 0, 0, -0.22, 0); a.key(0.22, 'leg_r', 38, 0, 0, 0, -0.22, 0)
+    a.key(0.22, 'tail', 28, 0, 0)
+    for t, ll, hy, tz in ((0.34, -22, -7, 2), (0.46, -58, 7, -2), (0.58, -22, -7, 2), (0.68, -56, 4, -2)):
+        a.key(t, 'torso', -31, 0, tz, 0, -0.25, -0.04)
+        a.key(t, 'head', 10, hy, 0)
+        a.key(t, 'arm_l', -26, 0, -10); a.key(t, 'arm_r', -26, 0, 10)
+        a.key(t, 'leg_l', ll, 0, 0, 0, -0.22, 0); a.key(t, 'leg_r', 38, 0, 0, 0, -0.22, 0)
+        a.key(t, 'tail', 28, 10 * hy / 7, 0)
+    a.key(0.75, 'torso', -40, 0, 0, 0, -0.30, -0.06)
+    a.key(0.75, 'head', 14, 0, 0)
+    a.key(0.75, 'arm_l', 18, 0, -6); a.key(0.75, 'arm_r', 18, 0, 6)
+    a.key(0.75, 'leg_l', -50, 0, 0, 0, -0.26, 0); a.key(0.75, 'leg_r', 44, 0, 0, 0, -0.26, 0)
+    a.key(0.75, 'tail', 40, 0, 0)
+
+    # Embestida: cuerpo horizontal, cabeza gacha y las dos lanzas al frente.
+    a.clip('charge', True, 0.34)
+    n = 6
+    for i in range(n + 1):
+        t = 0.34 * i / n
+        ph = 2 * math.pi * i / n
+        a.key(t, 'torso', -58, 0, 0, 0, -0.28 + 0.04 * math.cos(2 * ph), -0.1)
+        a.key(t, 'head', 24, 0, 0)
+        a.key(t, 'arm_l', 96 + 2 * math.sin(ph), 0, -4); a.key(t, 'arm_r', 96 - 2 * math.sin(ph), 0, 4)
+        a.key(t, 'leg_l', 58 * math.sin(ph), 0, 0, 0, -0.3, 0)
+        a.key(t, 'leg_r', 58 * math.sin(ph + 0.7), 0, 0, 0, -0.3, 0)
+        a.key(t, 'tail', 58, 0, 8 * math.sin(ph))
+
+    # Frenada: derrapa con las patas por delante y recupera el aire.
+    a.clip('recover', False, 0.9)
+    a.key(0.0, 'torso', -58, 0, 0, 0, -0.28, -0.1); a.key(0.0, 'head', 24)
+    a.key(0.0, 'arm_l', 96); a.key(0.0, 'arm_r', 96)
+    a.key(0.0, 'leg_l', 40, 0, 0, 0, -0.3, 0); a.key(0.0, 'leg_r', -40, 0, 0, 0, -0.3, 0); a.key(0.0, 'tail', 58)
+    a.key(0.12, 'torso', 8, 0, 0, 0, -0.14, 0.08); a.key(0.12, 'head', -12)
+    a.key(0.12, 'arm_l', 62); a.key(0.12, 'arm_r', 62)
+    a.key(0.12, 'leg_l', -62, 0, 0, 0, -0.14, 0); a.key(0.12, 'leg_r', -58, 0, 0, 0, -0.14, 0); a.key(0.12, 'tail', -8)
+    a.key(0.38, 'torso', -12, 0, 0, 0, -0.10, 0); a.key(0.38, 'head', -8, 12, 0)
+    a.key(0.38, 'arm_l', 32); a.key(0.38, 'arm_r', 32)
+    a.key(0.38, 'leg_l', -30, 0, 0, 0, -0.08, 0); a.key(0.38, 'leg_r', -12, 0, 0, 0, -0.08, 0); a.key(0.38, 'tail', 10)
+    a.key(0.66, 'torso', -20, 0, 0, 0, -0.03, 0); a.key(0.66, 'head', 10, -10, 4)
+    a.key(0.66, 'arm_l', 18); a.key(0.66, 'arm_r', 18)
+    a.key(0.66, 'leg_l'); a.key(0.66, 'leg_r'); a.key(0.66, 'tail', 0, 8)
+    a.key(0.9, 'torso', -6); a.key(0.9, 'head', -6); a.key(0.9, 'arm_l', 16); a.key(0.9, 'arm_r', 16)
+    a.key(0.9, 'leg_l'); a.key(0.9, 'leg_r'); a.key(0.9, 'tail')
     a.save(os.path.join(out, 'demon.aeanim'))
 
 
 def brute(out):
+    """Brute: gorila acorazado, redondeado y macizo, con hombreras de puas."""
     b = Obj()
-    for sx, side in ((-1, 'l'), (1, 'r')):
-        b.box('leg_' + side, 'armor', sx * 0.34 - 0.18, 0.0, -0.18, sx * 0.34 + 0.18, 0.7, 0.18)
-        b.box('arm_' + side, 'armor', sx * 0.78 - 0.2, 0.55, -0.28, sx * 0.78 + 0.2, 1.1, 0.12, top=0.75)
-        b.box('arm_' + side, 'flesh_dark', sx * 0.72 - 0.14, 1.05, -0.14, sx * 0.72 + 0.14, 1.55, 0.14)
-        b.spike('arm_' + side, 'bone', (sx * 0.62, 1.7, 0), (sx * 0.86, 2.12, 0), 0.14)
-    b.box('torso', 'armor', -0.55, 0.68, -0.3, 0.55, 1.7, 0.3, top=1.15)
-    b.box('head', 'flesh_dark', -0.2, 1.7, -0.28, 0.2, 2.0, 0.05)
-    b.box('head', 'eye_blue', -0.14, 1.8, -0.3, 0.14, 1.88, -0.28)
-    b.box('torso', 'eye_blue', -0.2, 1.05, -0.35, 0.2, 1.35, -0.28)
-    b.save(os.path.join(out, 'brute.obj'), 'Bruto acorazado (mira hacia -Z) con partes')
 
-    a = Anim('Bruto: idle, walk, attack')
-    a.part('torso', 0, 0.7, 0)
-    a.part('head', 0, 1.72, 0, 'torso')
-    a.part('arm_l', -0.72, 1.55, 0, 'torso')
-    a.part('arm_r', 0.72, 1.55, 0, 'torso')
-    a.part('leg_l', -0.34, 0.7, 0)
-    a.part('leg_r', 0.34, 0.7, 0)
+    # Tronco enorme: pelvis, barril, joroba, placa de pecho con nucleo azul.
+    b.ellipsoid('torso', 'flesh_dark', (0, 1.0, 0.0), (0.44, 0.28, 0.34), 7, 3)
+    b.ellipsoid('torso', 'armor', (0, 1.46, -0.06), (0.66, 0.50, 0.46), 8, 4)
+    b.ellipsoid('torso', 'armor', (0, 1.80, 0.14), (0.54, 0.28, 0.38), 7, 3)
+    b.ellipsoid('torso', 'flesh_dark', (0, 1.52, -0.44), (0.42, 0.36, 0.14), 7, 3)
+    b.ellipsoid('torso', 'eye_blue', (0, 1.52, -0.56), (0.12, 0.15, 0.05), 6, 3)
+    for x in (-0.3, 0, 0.3):
+        b.horn('torso', 'bone', (x, 1.98, 0.22), (x * 1.5, 2.46, 0.52), (0, 0.1, 0.18), 0.12, 5, 2)
+
+    # Cabeza pequena hundida entre los hombros, con mandibula y cuernitos.
+    b.ellipsoid('head', 'flesh_dark', (0, 1.98, -0.36), (0.21, 0.19, 0.23), 6, 3)
+    b.ellipsoid('head', 'flesh', (0, 1.84, -0.48), (0.17, 0.09, 0.15), 6, 3)
+    for sx in (-1, 1):
+        b.ellipsoid('head', 'eye_blue', (sx * 0.09, 2.02, -0.55), (0.05, 0.025, 0.03), 4, 2)
+        b.horn('head', 'bone', (sx * 0.15, 2.10, -0.34), (sx * 0.30, 2.40, -0.40), (sx * 0.06, 0.0, -0.1), 0.07, 5, 2)
+
+    for sx, side in ((-1, 'l'), (1, 'r')):
+        arm, leg = 'arm_' + side, 'leg_' + side
+        # Hombrera redonda con puas, brazo grueso y punos enormes.
+        b.ellipsoid(arm, 'armor', (sx * 0.88, 1.84, -0.04), (0.30, 0.24, 0.30), 6, 3)
+        b.horn(arm, 'bone', (sx * 0.90, 2.02, -0.04), (sx * 1.08, 2.46, -0.04), (sx * 0.1, 0, 0), 0.10, 5, 2)
+        b.tube(arm, 'flesh_dark', [(sx * 0.86, 1.78, -0.04, 0.22), (sx * 0.98, 1.24, -0.06, 0.2),
+                                  (sx * 0.94, 0.86, -0.14, 0.24)], 6)
+        b.ellipsoid(arm, 'armor', (sx * 0.94, 0.66, -0.18), (0.27, 0.24, 0.27), 6, 3)
+        for k in (-1, 0, 1):
+            b.horn(arm, 'bone', (sx * 0.94 + k * 0.12, 0.58, -0.40), (sx * 0.94 + k * 0.14, 0.52, -0.62),
+                   (0, -0.03, 0), 0.06, 4, 1)
+
+        # Patas cortas y gruesas con botas.
+        b.tube(leg, 'armor', [(sx * 0.34, 1.0, 0.0, 0.27), (sx * 0.37, 0.52, -0.02, 0.22),
+                             (sx * 0.37, 0.18, -0.02, 0.24)], 6)
+        b.ellipsoid(leg, 'armor', (sx * 0.37, 0.1, -0.1), (0.27, 0.11, 0.34), 6, 3)
+
+    b.save(os.path.join(out, 'brute.obj'), 'Brute: gorila acorazado (mira hacia -Z)')
+
+    a = Anim('Brute: idle, walk, attack')
+    a.part('torso', 0, 1.0, 0)
+    a.part('head', 0, 1.9, -0.3, 'torso')
+    a.part('arm_l', -0.88, 1.8, -0.04, 'torso')
+    a.part('arm_r', 0.88, 1.8, -0.04, 'torso')
+    a.part('leg_l', -0.34, 1.0, 0)
+    a.part('leg_r', 0.34, 1.0, 0)
 
     a.clip('idle', True, 3.2)
     for t, br in ((0, 0), (1.6, 1), (3.2, 0)):
-        a.key(t, 'torso', br * 2, 0, 0, 0, 0.02 * br, 0)
-        a.key(t, 'head', 3 - br * 5, br * 6, 0)
-        a.key(t, 'arm_l', 0, 0, -3 - br * 5)
-        a.key(t, 'arm_r', 0, 0, 3 + br * 5)
+        a.key(t, 'torso', br * 2.5, 0, 0, 0, 0.025 * br, 0)
+        a.key(t, 'head', 3 - br * 6, br * 7, 0)
+        a.key(t, 'arm_l', 2 + br * 3, 0, -3 - br * 5)
+        a.key(t, 'arm_r', 2 + br * 3, 0, 3 + br * 5)
 
-    a.clip('walk', True, 0.95)
+    a.clip('walk', True, 1.0)
     n = 8
     for i in range(n + 1):
-        t = 0.95 * i / n
+        t = 1.0 * i / n
         ph = 2 * math.pi * i / n
-        s = math.sin(ph)
-        a.key(t, 'leg_l', 28 * s)
-        a.key(t, 'leg_r', -28 * s)
-        a.key(t, 'arm_l', -16 * s, 0, -5)
-        a.key(t, 'arm_r', 16 * s, 0, 5)
-        a.key(t, 'torso', -4, 6 * s, 4 * s, 0, 0.05 * math.cos(2 * ph), 0)
-        a.key(t, 'head', 4, -6 * s, -3 * s)
+        s_ = math.sin(ph)
+        a.key(t, 'leg_l', 26 * s_, 0, 0, 0, max(0, 0.05 * math.cos(ph)), 0)
+        a.key(t, 'leg_r', -26 * s_, 0, 0, 0, max(0, -0.05 * math.cos(ph)), 0)
+        a.key(t, 'arm_l', -18 * s_, 0, -6)
+        a.key(t, 'arm_r', 18 * s_, 0, 6)
+        a.key(t, 'torso', -4, 7 * s_, 5 * s_, 0, 0.06 * math.cos(2 * ph), 0)
+        a.key(t, 'head', 4, -8 * s_, -4 * s_)
 
-    a.clip('attack', False, 1.2)
+    # Golpe de martillo con las dos manos: sube lento (aviso) y cae de golpe.
+    a.clip('attack', False, 1.25)
     a.key(0.0, 'torso', 0)
-    a.key(0.0, 'arm_l', 0, 0, -3); a.key(0.0, 'arm_r', 0, 0, 3)
-    a.key(0.55, 'torso', 16, 0, 0, 0, 0, 0.08)
-    a.key(0.55, 'arm_l', 172, 0, -8); a.key(0.55, 'arm_r', 172, 0, 8)
-    a.key(0.55, 'head', -14)
-    a.key(0.55, 'leg_l', -10); a.key(0.55, 'leg_r', 8)
-    a.key(0.68, 'torso', -34, 0, 0, 0, -0.14, -0.42)
-    a.key(0.68, 'arm_l', 22, 0, -4); a.key(0.68, 'arm_r', 22, 0, 4)
-    a.key(0.68, 'head', 20)
-    a.key(0.68, 'leg_l', 26); a.key(0.68, 'leg_r', -12)
-    a.key(0.88, 'torso', -30, 0, 0, 0, -0.12, -0.38)
-    a.key(0.88, 'arm_l', 20, 0, -4); a.key(0.88, 'arm_r', 20, 0, 4)
-    a.key(0.88, 'head', 18)
-    a.key(0.88, 'leg_l', 24); a.key(0.88, 'leg_r', -10)
-    a.key(1.2, 'torso', 0)
-    a.key(1.2, 'arm_l', 0, 0, -3); a.key(1.2, 'arm_r', 0, 0, 3)
+    a.key(0.0, 'arm_l', 2, 0, -3); a.key(0.0, 'arm_r', 2, 0, 3)
+    a.key(0.58, 'torso', 18, 0, 0, 0, 0, 0.1)
+    a.key(0.58, 'arm_l', 172, 0, -10); a.key(0.58, 'arm_r', 172, 0, 10)
+    a.key(0.58, 'head', -14)
+    a.key(0.58, 'leg_l', -10); a.key(0.58, 'leg_r', 8)
+    a.key(0.71, 'torso', -36, 0, 0, 0, -0.16, -0.46)
+    a.key(0.71, 'arm_l', 24, 0, -4); a.key(0.71, 'arm_r', 24, 0, 4)
+    a.key(0.71, 'head', 22)
+    a.key(0.71, 'leg_l', 26); a.key(0.71, 'leg_r', -12)
+    a.key(0.92, 'torso', -32, 0, 0, 0, -0.14, -0.42)
+    a.key(0.92, 'arm_l', 22, 0, -4); a.key(0.92, 'arm_r', 22, 0, 4)
+    a.key(0.92, 'head', 20)
+    a.key(0.92, 'leg_l', 24); a.key(0.92, 'leg_r', -10)
+    a.key(1.25, 'torso', 0)
+    a.key(1.25, 'arm_l', 2, 0, -3); a.key(1.25, 'arm_r', 2, 0, 3)
     a.save(os.path.join(out, 'brute.aeanim'))
 
 
