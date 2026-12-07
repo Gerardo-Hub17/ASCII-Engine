@@ -4,12 +4,14 @@
 #include <vector>
 
 #include "assets/Animation.hpp"
+#include "audio/Audio.hpp"
 #include "assets/Level.hpp"
 #include "core/Input.hpp"
 #include "math/Matrix4.hpp"
 #include "renderer/CellBuffer.hpp"
 #include "renderer/Framebuffer.hpp"
 #include "renderer/Rasterizer.hpp"
+#include "Navigation.hpp"
 
 namespace ASCIIEngine {
 
@@ -45,6 +47,12 @@ public:
     const Stats& stats() const { return stats_; }
     std::vector<Vector3> enemyPositions() const;
 
+    // --- sonido ---
+    void takeSounds(std::vector<SoundEvent>& out);
+    float musicIntensity() const;
+    bool musicOn() const { return level_ != nullptr && health_ > 0; }
+    float eyeHeightNow() const { return eyeY_; }
+
     // --- tutorial ---
     bool tutorialActive() const { return tutorialActive_; }
     int tutorialStep() const { return tutorialStep_; }
@@ -55,10 +63,14 @@ public:
 
     // Para pruebas.
     void debugPlace(const Vector3& position, float yaw, float pitch);
+    int debugSpawn(const std::string& type, const Vector3& position, bool alert = true);
+    bool debugPose(int enemy, const std::string& clip, float time);   // congela una pose
+    int debugEnemyState(int enemy) const;
+    const Navigation& navigation() const { return nav_; }
 
 private:
     enum class WeaponState { Ready, Reloading, SwapOut, SwapIn };
-    enum class EnemyState { Idle, Chase, Attack };
+    enum class EnemyState { Idle, Chase, Attack, Windup, Charge, Recover };
 
     // Pose animada de un modelo con partes.
     struct Animated {
@@ -82,6 +94,10 @@ private:
         float idleDelay = 0.8f;
         bool alert = false;
         bool hitDone = false;
+        Vector3 dir;              // direccion bloqueada de la embestida
+        float chargeLeft = 0;     // metros por recorrer en la embestida
+        float stuck = 0, detour = 0;
+        Vector3 lastPosition;
         EnemyState state = EnemyState::Idle;
         Animated anim;
     };
@@ -98,6 +114,7 @@ private:
     };
 
     const Level* level_ = nullptr;
+    Navigation nav_;
     ControlLabels labels_;
 
     // jugador
@@ -133,6 +150,9 @@ private:
     float waveTimer_ = 0, banner_ = 0;
     std::string bannerText_;
     uint32_t random_ = 0x1234567u;
+    std::vector<SoundEvent> sounds_;
+    bool deathPlayed_ = false;
+    float stepSide_ = 0;
     InputState previous_;
     std::vector<Enemy> enemies_;
     std::vector<Particle> particles_;
@@ -178,7 +198,9 @@ private:
                          const Vector3& albedo) const;
     void showBanner(const std::string& text, float seconds);
 
-    void poseEnemy(Enemy& e, float dt, int clip, float clipTime);
+    void poseEnemy(Enemy& e, float dt, int clip, float clipTime, float blend = 0.16f);
+    void sound(Sfx id, const Vector3& at, float volume = 1.0f, float pitch = 1.0f);
+    void sound2d(Sfx id, float volume = 1.0f, float pitch = 1.0f);
     void poseWeapon(float dt);
     static void advance(Animated& a, const Animation& anim, int clip, float clipTime,
                         float dt, float blendTime);

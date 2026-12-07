@@ -1,9 +1,10 @@
 // Version de terminal: sirve para probar en Termux o en PC sin compilar APK.
-//   ascii_terminal [--assets DIR] [--shot imagen.ppm] [--cols N] [--rows N]
+//   ascii_terminal [--assets DIR] [--shot imagen.ppm] [--cols N] [--rows N] [--sound 0|1]
 #include <sys/ioctl.h>
 #include <termios.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
@@ -80,6 +81,72 @@ void present(const CellBuffer& cells, const FontLibrary& fonts, std::string& out
     }
 }
 
+// Sonido: la terminal no tiene audio propio, asi que se manda el PCM a un
+// reproductor externo (paplay, aplay, sox o ffplay) por una tuberia. Un hilo
+// aparte llena la tuberia; como escribir bloquea, el propio reproductor marca el ritmo.
+class AudioPipe {
+public:
+    ~AudioPipe() { stop(); }
+
+    bool start(Audio& audio, int rate, std::string& player) {
+        char command[256];
+        const char* options[4][2] = {
+            {"paplay", "paplay --raw --rate=%d --format=s16le --channels=2 --latency-msec=80 2>/dev/null"},
+            {"aplay", "aplay -q -t raw -f S16_LE -c 2 -r %d 2>/dev/null"},
+            {"play", "play -q -t raw -r %d -e signed -b 16 -c 2 - 2>/dev/null"},
+            {"ffplay", "ffplay -loglevel quiet -nodisp -f s16le -ar %d -ac 2 -i - 2>/dev/null"},
+        };
+
+        for (int i = 0; i < 4 && !pipe_; ++i) {
+            std::snprintf(command, sizeof(command), "command -v %s >/dev/null 2>&1", options[i][0]);
+
+            if (std::system(command) != 0)
+                continue;
+
+            std::snprintf(command, sizeof(command), options[i][1], rate);
+            pipe_ = popen(command, "w");
+            player = options[i][0];
+        }
+
+        if (!pipe_)
+            return false;
+
+        std::signal(SIGPIPE, SIG_IGN);
+        running_ = true;
+        thread_ = std::thread([this, &audio]() {
+            int16_t block[1024 * 2];
+
+            while (running_) {
+                audio.render(block, 1024);
+
+                if (std::fwrite(block, sizeof(int16_t) * 2, 1024, pipe_) != 1024)
+                    break;
+
+                std::fflush(pipe_);
+            }
+        });
+        return true;
+    }
+
+    void stop() {
+        running_ = false;
+
+        // Primero termina el hilo (sale en cuanto acaba el bloque actual) y luego se cierra.
+        if (thread_.joinable())
+            thread_.join();
+
+        if (pipe_) {
+            pclose(pipe_);
+            pipe_ = nullptr;
+        }
+    }
+
+private:
+    FILE* pipe_ = nullptr;
+    std::atomic<bool> running_{false};
+    std::thread thread_;
+};
+
 bool terminalSize(int& cols, int& rows) {
     winsize w{};
 
@@ -98,6 +165,7 @@ int main(int argc, char** argv) {
     std::string shot;
     EngineConfig config;
     int cols = 0, rows = 0;
+    bool sound = true;
 
     for (int i = 1; i + 1 < argc; i += 2) {
         if (!std::strcmp(argv[i], "--assets")) assets = argv[i + 1];
@@ -106,6 +174,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--rows")) rows = std::atoi(argv[i + 1]);
         else if (!std::strcmp(argv[i], "--map")) config.map = argv[i + 1];
         else if (!std::strcmp(argv[i], "--tutorial")) config.tutorial = std::atoi(argv[i + 1]) != 0;
+        else if (!std::strcmp(argv[i], "--sound")) sound = std::atoi(argv[i + 1]) != 0;
     }
 
     DirectoryFileSystem files(assets);
@@ -125,6 +194,7 @@ int main(int argc, char** argv) {
     config.aspect = shot.empty() ? config.cols / (config.rows * 2.0f)
                                  : (config.cols * 8.0f) / (config.rows * 12.0f);
     config.samples = 2;
+    config.sampleRate = (sound && shot.empty()) ? 22050 : 0;
 
     Engine engine;
     std::string error;
@@ -154,6 +224,15 @@ int main(int argc, char** argv) {
         std::fclose(f);
         return 0;
     }
+
+    AudioPipe audioPipe;
+    std::string player;
+
+    if (config.sampleRate > 0 && !audioPipe.start(engine.audio, config.sampleRate, player))
+        std::fprintf(stderr,
+                     "Sin sonido: no encontre paplay, aplay, play (sox) ni ffplay.\n"
+                     "En Termux: pkg install pulseaudio (y ejecuta: pulseaudio --start)\n"
+                     "o pkg install sox. Para silenciar este aviso: --sound 0\n");
 
     termios original{};
 

@@ -13,7 +13,7 @@ namespace {
 constexpr float PI = 3.14159265f;
 constexpr float PLAYER_RADIUS = 0.35f;
 constexpr float PLAYER_HEIGHT = 1.7f;
-constexpr float ENEMY_RADIUS = 0.45f;
+constexpr float ENEMY_RADIUS = 0.45f;   // valores por defecto (un enemytype puede cambiarlos)
 constexpr float ENEMY_HEIGHT = 1.8f;
 constexpr float BASE_FOV = 75.0f * PI / 180.0f;
 constexpr float MUZZLE_TIME = 0.08f;
@@ -133,12 +133,65 @@ void Game::start(const Level* level, const ControlLabels& labels, bool withTutor
 
     poseWeapon(0.0f);
 
+    // Mapa de navegacion de los enemigos: se construye una vez por partida.
+    float widest = ENEMY_RADIUS, tallest = ENEMY_HEIGHT;
+
+    for (const EnemyType& t : level->enemyTypes) {
+        widest = std::max(widest, t.radius);
+        tallest = std::min(tallest, t.height);
+    }
+
+    nav_.build(level->solids, widest + 0.08f, 1.15f, tallest);
+
     if (tutorialActive_) {
         beginStep();
     } else {
         spawnWave();
         showBanner("OLEADA 1", 2.0f);
     }
+}
+
+void Game::sound(Sfx id, const Vector3& at, float volume, float pitch) {
+    if (sounds_.size() >= 64)
+        return;
+
+    SoundEvent e;
+    e.id = id;
+    e.position = at;
+    e.volume = volume;
+    e.pitch = pitch;
+    e.positional = true;
+    sounds_.push_back(e);
+}
+
+void Game::sound2d(Sfx id, float volume, float pitch) {
+    if (sounds_.size() >= 64)
+        return;
+
+    SoundEvent e;
+    e.id = id;
+    e.volume = volume;
+    e.pitch = pitch;
+    sounds_.push_back(e);
+}
+
+void Game::takeSounds(std::vector<SoundEvent>& out) {
+    out.insert(out.end(), sounds_.begin(), sounds_.end());
+    sounds_.clear();
+}
+
+float Game::musicIntensity() const {
+    if (!level_ || health_ <= 0)
+        return 0.0f;
+
+    if (tutorialActive_)
+        return 0.3f + 0.1f * (stepDone_ >= 0 ? 1.0f : 0.0f);
+
+    if (enemies_.empty())
+        return 0.3f;
+
+    // Pelea: sube con el estilo, asi la melodia entra cuando juegas bien.
+    return std::min(1.0f, 0.6f + style_ / 220.0f);
 }
 
 float Game::randomUnit() {
@@ -286,9 +339,9 @@ void Game::advance(Animated& a, const Animation& anim, int clip, float clipTime,
     anim.matrices(pose, a.mats);
 }
 
-void Game::poseEnemy(Enemy& e, float dt, int clip, float clipTime) {
+void Game::poseEnemy(Enemy& e, float dt, int clip, float clipTime, float blend) {
     const EnemyType& type = level_->enemyTypes[e.type];
-    advance(e.anim, level_->animations[type.rig.anim], clip, clipTime, dt, 0.16f);
+    advance(e.anim, level_->animations[type.rig.anim], clip, clipTime, dt, blend);
 }
 
 void Game::poseWeapon(float dt) {
@@ -413,18 +466,23 @@ void Game::movePlayer(const InputState& input, float dt) {
         dashTimer_ = 0.16f;
         dashDirection_ = wish.length() > 0.1f ? wish.normalized() : ahead;
         ++stats_.dashes;
+        sound2d(Sfx::Dash);
         addLight(eyePosition() + dashDirection_ * 0.5f, {0.3f, 0.8f, 1.0f}, 7.0f, 0.2f);
         dust(position_, 8, 3.0f);
     }
 
-    if (slidePressed && !grounded_)
+    if (slidePressed && !grounded_) {
         slamming_ = true;
+        sound2d(Sfx::Dash, 0.6f, 0.7f);
+    }
 
     bool wasSliding = sliding_;
     sliding_ = input.slide && grounded_;
 
-    if (sliding_ && !wasSliding)
+    if (sliding_ && !wasSliding) {
         ++stats_.slides;
+        sound2d(Sfx::Slide);
+    }
 
     if (dashTimer_ > 0) {
         dashTimer_ -= dt;
@@ -458,6 +516,7 @@ void Game::movePlayer(const InputState& input, float dt) {
             velocity_.y = 8.5f;
             ++stats_.jumps;
             dust(position_, 5, 2.5f);
+            sound2d(Sfx::Jump);
         } else if (wallTimer_ > 0 && wallJumps_ < 3) {
             velocity_.y = 8.5f;
             velocity_.x = wallNormal_.x * 10.0f;
@@ -467,6 +526,7 @@ void Game::movePlayer(const InputState& input, float dt) {
             ++stats_.wallJumps;
             ++stats_.jumps;
             dust(position_ + Vector3(0, 1.0f, 0) - wallNormal_ * 0.3f, 8, 2.5f);
+            sound2d(Sfx::WallJump);
         }
     }
 
@@ -498,10 +558,12 @@ void Game::movePlayer(const InputState& input, float dt) {
             float impact = std::min(1.0f, -lastVy_ / 20.0f);
             landDip_ = std::max(landDip_, 0.05f + impact * 0.16f);
             dust(position_, 6 + static_cast<int>(impact * 12), 2.0f + impact * 3.0f);
+            sound2d(Sfx::Land, 0.5f + impact * 0.6f);
         }
 
         if (wasSlamming) {
             ++stats_.slams;
+            sound(Sfx::Slam, position_);
             shake_ = 0.35f;
             landDip_ = 0.25f;
             addLight(position_ + Vector3(0, 0.5f, 0), {1.0f, 0.6f, 0.2f}, 11.0f, 0.3f);
@@ -536,6 +598,7 @@ void Game::movePlayer(const InputState& input, float dt) {
             velocity_.y = pad.power;
             grounded_ = false;
             ++stats_.pads;
+            sound(Sfx::Pad, pad.position);
             addLight(pad.position + Vector3(0, 0.5f, 0), {0.2f, 1.0f, 0.5f}, 8.0f, 0.4f);
             burst(pad.position, {0.3f, 1.0f, 0.6f}, 14, 5.0f, 0.1f);
         }
@@ -557,6 +620,8 @@ void Game::movePlayer(const InputState& input, float dt) {
         if (stepDistance_ >= 2.1f) {
             stepDistance_ -= 2.1f;
             dust(position_, 2, 1.2f);
+            stepSide_ = 1.0f - stepSide_;
+            sound2d(Sfx::Step, 0.55f, 0.92f + stepSide_ * 0.16f + randomUnit() * 0.06f);
         }
     }
 
@@ -589,6 +654,7 @@ void Game::fire() {
     cooldown_ = w.cooldown;
     fireTime_ = 0;
     muzzle_ = MUZZLE_TIME;
+    sound2d(w.pellets > 1 ? Sfx::Shotgun : Sfx::Revolver, 1.0f, 0.97f + randomUnit() * 0.06f);
     kickPitch_ += w.pellets > 1 ? 0.075f : 0.035f;
     shake_ = std::max(shake_, w.pellets > 1 ? 0.14f : 0.07f);
 
@@ -631,8 +697,9 @@ void Game::fire() {
             if (e.health <= 0)
                 continue;
 
-            Box b{e.position - Vector3(ENEMY_RADIUS, 0, ENEMY_RADIUS),
-                  e.position + Vector3(ENEMY_RADIUS, ENEMY_HEIGHT, ENEMY_RADIUS)};
+            const EnemyType& et = level_->enemyTypes[e.type];
+            Box b{e.position - Vector3(et.radius, 0, et.radius),
+                  e.position + Vector3(et.radius, et.height, et.radius)};
             float t = rayBox(origin, dir, b);
 
             if (t >= 0 && t < distance) {
@@ -648,6 +715,11 @@ void Game::fire() {
             victim->flash = 0.1f;
             victim->alert = true;
             victim->knock += Vector3(dir.x, 0, dir.z) * (w.pellets > 1 ? 0.7f : 1.6f);
+            if (hitMarker_ <= 0.0f) {
+                sound2d(Sfx::HitMarker, 0.7f);
+                sound(Sfx::Hit, hit, 0.9f, 0.9f + randomUnit() * 0.25f);
+            }
+
             hitMarker_ = 0.14f;
             burst(hit, {1.0f, 0.04f, 0.02f}, 6, 4.0f, 0.1f);
 
@@ -689,6 +761,7 @@ void Game::updateWeapon(const InputState& input, float dt) {
         pendingWeapon_ = (weapon_ + 1) % count;
         weaponState_ = WeaponState::SwapOut;
         weaponTime_ = 0;
+        sound2d(Sfx::SwapOut);
     }
 
     switch (weaponState_) {
@@ -696,18 +769,24 @@ void Game::updateWeapon(const InputState& input, float dt) {
         if (reloadPressed && ammo_[weapon_] < w.magazine) {
             startReload();
         } else if (input.fire && cooldown_ <= 0) {
-            if (ammo_[weapon_] > 0)
+            if (ammo_[weapon_] > 0) {
                 fire();
-            else
+            } else {
+                sound2d(Sfx::Empty);
                 startReload();
+            }
         }
         break;
 
     case WeaponState::Reloading: {
         weaponTime_ += dt;
 
+        if (weaponTime_ - dt < w.reload * 0.62f && weaponTime_ >= w.reload * 0.62f)
+            sound2d(Sfx::ReloadLoad);
+
         if (!ejected_ && weaponTime_ >= w.reload * 0.33f) {
             ejected_ = true;
+            sound2d(Sfx::ReloadEject);
             int spent = std::max(1, std::min(8, w.magazine - ammo_[weapon_]));
             bool shell = w.pellets > 1;
             Matrix4 camera = cameraRotation();
@@ -725,6 +804,7 @@ void Game::updateWeapon(const InputState& input, float dt) {
         if (weaponTime_ >= w.reload) {
             ammo_[weapon_] = w.magazine;
             weaponState_ = WeaponState::Ready;
+            sound2d(Sfx::ReloadClose);
             ++stats_.reloads;
             cooldown_ = 0.08f;
             addLight(eyePosition() + cameraRotation().transformPoint(muzzleView()),
@@ -740,6 +820,7 @@ void Game::updateWeapon(const InputState& input, float dt) {
             weapon_ = pendingWeapon_;
             weaponState_ = WeaponState::SwapIn;
             weaponTime_ = 0;
+            sound2d(Sfx::SwapIn);
             ++stats_.swaps;
             kickPitch_ += 0.01f;
         }
@@ -808,8 +889,43 @@ void Game::spawnEnemy(int type, const Vector3& at, bool alert) {
     enemies_.push_back(e);
 
     addLight(at + Vector3(0, 1.0f, 0), {1.0f, 0.2f, 0.1f}, 6.0f, 0.4f);
+    sound(Sfx::Spawn, at, 0.9f);
     burst(at + Vector3(0, 0.2f, 0), {1.0f, 0.3f, 0.1f}, 10, 3.0f, 0.1f);
     dust(at, 8, 2.5f);
+}
+
+int Game::debugSpawn(const std::string& type, const Vector3& position, bool alert) {
+    int t = level_ ? level_->findEnemyType(type) : -1;
+
+    if (t < 0)
+        return -1;
+
+    spawnEnemy(t, position, alert);
+    return static_cast<int>(enemies_.size()) - 1;
+}
+
+bool Game::debugPose(int enemy, const std::string& clip, float time) {
+    if (enemy < 0 || enemy >= static_cast<int>(enemies_.size()))
+        return false;
+
+    Enemy& e = enemies_[enemy];
+    const Animation& anim = level_->animations[level_->enemyTypes[e.type].rig.anim];
+    int c = anim.findClip(clip);
+
+    if (c < 0)
+        return false;
+
+    e.anim.mats.clear();
+    e.anim.last = Pose();
+    poseEnemy(e, 0.0f, c, time, 0.0f);
+    return true;
+}
+
+int Game::debugEnemyState(int enemy) const {
+    if (enemy < 0 || enemy >= static_cast<int>(enemies_.size()))
+        return -1;
+
+    return static_cast<int>(enemies_[enemy].state);
 }
 
 void Game::spawnWave() {
@@ -821,6 +937,8 @@ void Game::spawnWave() {
 }
 
 void Game::updateEnemies(float dt) {
+    nav_.update(position_, dt);
+
     for (size_t i = 0; i < enemies_.size(); ++i) {
         Enemy& e = enemies_[i];
         const EnemyType& type = level_->enemyTypes[e.type];
@@ -832,10 +950,14 @@ void Game::updateEnemies(float dt) {
         Vector3 to = position_ - e.position;
         Vector3 flat(to.x, 0, to.z);
         float distance = flat.length();
+        Vector3 aim = distance > 0.001f ? flat * (1.0f / distance) : Vector3(0, 0, -1);
         Vector3 move;
+        Vector3 face = aim;          // hacia donde mira
         float turnRate = 8.0f;
+        bool crashed = false;
 
-        if (e.state == EnemyState::Idle) {
+        switch (e.state) {
+        case EnemyState::Idle:
             e.stateTime += dt;
             turnRate = 0.0f;
 
@@ -844,27 +966,146 @@ void Game::updateEnemies(float dt) {
                 e.stateTime = 0;
                 e.alert = true;
             }
+            break;
+
+        case EnemyState::Chase: {
+            const bool close = distance <= (type.charger ? 2.0f : type.range * 0.85f);
+            const bool inSight = nav_.clear(e.position, position_);
+
+            if (!close) {
+                // Sigue la ruta del mapa de navegacion en vez de ir en linea recta.
+                Vector3 dir = nav_.steer(e.position);
+
+                // Anti-atasco: si apenas avanza, rodea hacia un lado un momento.
+                if (e.detour > 0) {
+                    e.detour -= dt;
+                    dir = (dir + e.dir * 1.3f).normalized();
+                }
+
+                move = dir * type.speed;
+                if (!inSight)
+                    face = dir;
+            }
+
+            if (inSight && e.cooldown <= 0 && std::fabs(to.y) < 1.8f) {
+                if (type.charger && distance < type.trigger) {
+                    e.state = EnemyState::Windup;
+                    e.stateTime = 0;
+                    e.hitDone = false;
+                    e.dir = aim;
+                    sound(Sfx::EnemyWindup, e.position);
+                } else if (!type.charger && distance < type.range) {
+                    e.state = EnemyState::Attack;
+                    e.stateTime = 0;
+                    e.hitDone = false;
+                    sound(Sfx::EnemyAttack, e.position);
+                }
+            }
+            break;
         }
 
-        if (e.state == EnemyState::Chase) {
-            if (distance > type.range * 0.85f && distance > 0.001f)
-                move = flat.normalized() * type.speed;
+        case EnemyState::Windup: {
+            // Se agacha y apunta, como un corredor en la linea de salida.
+            e.stateTime += dt;
+            const float duration = anim.clipDuration(type.clipWindup, 0.7f);
+            const float lockAt = duration - 0.25f;
+            turnRate = e.stateTime < lockAt ? 7.0f : 0.0f;
 
-            if (distance < type.range && e.cooldown <= 0 && std::fabs(to.y) < 1.8f) {
-                e.state = EnemyState::Attack;
+            if (!e.hitDone && e.stateTime >= lockAt) {
+                // Aqui se fija la direccion: esquivar de lado funciona.
+                e.hitDone = true;
+                e.dir = aim;
+                e.chargeLeft = clampf(distance + 3.5f, 6.0f, 13.0f);
+                face = aim;
+                e.yaw = std::atan2(-aim.x, -aim.z);
+                sound(Sfx::EnemyCharge, e.position);
+            }
+
+            // Polvo bajo las patas mientras rasca el suelo.
+            if (randomUnit() < dt * 14.0f)
+                dust(e.position + Vector3(0, 0.05f, 0) + aim * (-0.3f), 1, 1.6f);
+
+            if (e.stateTime >= duration) {
+                e.state = EnemyState::Charge;
                 e.stateTime = 0;
                 e.hitDone = false;
             }
+            break;
         }
 
-        if (e.state == EnemyState::Attack) {
+        case EnemyState::Charge: {
+            e.stateTime += dt;
+            const float speed = type.chargeSpeed * std::min(1.0f, 0.45f + e.stateTime / 0.14f);
+            move = e.dir * speed;
+            e.chargeLeft -= speed * dt;
+            turnRate = 0.0f;
+            e.yaw = std::atan2(-e.dir.x, -e.dir.z);
+
+            if (randomUnit() < dt * 40.0f)
+                dust(e.position + Vector3(0, 0.05f, 0) - e.dir * 0.5f, 1, 2.0f);
+
+            // La punta de las puas es la lanza: golpea un poco por delante.
+            const Vector3 tip = e.position + e.dir * 0.8f;
+            Vector3 gap(position_.x - tip.x, 0, position_.z - tip.z);
+
+            if (!e.hitDone && gap.length() < 1.2f && std::fabs(to.y) < 1.9f) {
+                e.hitDone = true;
+
+                if (dashTimer_ > 0) {
+                    // Esquivada perfecta con el dash.
+                    style_ = std::min(400.0f, style_ + 45.0f);
+                    sound(Sfx::Dodge, position_);
+                } else {
+                    health_ -= type.damage * (tutorialActive_ ? 0.35f : 1.0f);
+                    hurt_ = 0.4f;
+                    shake_ = 0.4f;
+                    style_ *= 0.5f;
+                    velocity_.x += e.dir.x * 12.0f;
+                    velocity_.z += e.dir.z * 12.0f;
+                    velocity_.y = std::max(velocity_.y, 4.0f);
+                    addLight(position_ + Vector3(0, 1.0f, 0), {1.0f, 0.1f, 0.05f}, 6.0f, 0.2f);
+                    burst(position_ + Vector3(0, 1.0f, 0), {0.95f, 0.02f, 0.02f}, 18, 4.0f, 0.12f);
+                    sound(Sfx::PlayerHurt, position_);
+                    e.state = EnemyState::Recover;
+                    e.stateTime = 0;
+                    e.hitDone = false;
+                    e.cooldown = 0.8f;
+                    break;
+                }
+            }
+
+            if (e.chargeLeft <= 0 || e.stateTime > type.chargeTime + 0.2f) {
+                e.state = EnemyState::Recover;
+                e.stateTime = 0;
+                e.hitDone = false;
+            }
+            break;
+        }
+
+        case EnemyState::Recover: {
+            // Frena derrapando; si se estrello contra una pared queda aturdido mas rato.
+            e.stateTime += dt;
+            const float duration = anim.clipDuration(type.clipRecover, 0.8f) * (e.hitDone ? 1.7f : 1.0f);
+            turnRate = 0.0f;
+            move = e.dir * (e.hitDone ? 0.0f : type.chargeSpeed * 0.55f * std::exp(-e.stateTime * 6.0f));
+
+            if (e.stateTime >= duration) {
+                e.state = EnemyState::Chase;
+                e.stateTime = 0;
+                e.hitDone = false;
+                e.cooldown = 0.5f + randomUnit() * 0.7f;
+            }
+            break;
+        }
+
+        case EnemyState::Attack: {
             e.stateTime += dt;
             float duration = anim.clipDuration(type.clipAttack, 0.7f);
             float phase = e.stateTime / duration;
             turnRate = phase < type.hit ? 5.0f : 0.0f;
 
             if (phase < type.hit && distance > type.range * 0.7f && distance > 0.001f)
-                move = flat.normalized() * (type.speed * 0.35f);
+                move = aim * (type.speed * 0.35f);
 
             if (!e.hitDone && phase >= type.hit) {
                 e.hitDone = true;
@@ -874,12 +1115,13 @@ void Game::updateEnemies(float dt) {
                     hurt_ = 0.35f;
                     shake_ = 0.3f;
                     style_ *= 0.5f;
-                    Vector3 push = flat.normalized() * 7.0f;
-                    velocity_.x += push.x;
-                    velocity_.z += push.z;
+                    velocity_.x += aim.x * 7.0f;
+                    velocity_.z += aim.z * 7.0f;
                     addLight(position_ + Vector3(0, 1.0f, 0), {1.0f, 0.1f, 0.05f}, 6.0f, 0.2f);
+                    sound(Sfx::PlayerHurt, position_);
                 } else {
-                    dust(e.position + flat.normalized() * type.range, 6, 2.5f);
+                    dust(e.position + aim * type.range, 6, 2.5f);
+                    sound(Sfx::Slam, e.position + aim * type.range);
                 }
             }
 
@@ -888,10 +1130,12 @@ void Game::updateEnemies(float dt) {
                 e.stateTime = 0;
                 e.cooldown = 0.6f + randomUnit() * 0.6f;
             }
+            break;
+        }
         }
 
-        if (turnRate > 0 && distance > 0.001f) {
-            float target = std::atan2(-flat.x, -flat.z);
+        if (turnRate > 0 && face.length() > 0.001f) {
+            float target = std::atan2(-face.x, -face.z);
             float diff = std::remainder(target - e.yaw, 2 * PI);
             e.yaw += diff * std::min(1.0f, dt * turnRate);
         }
@@ -914,30 +1158,101 @@ void Game::updateEnemies(float dt) {
 
         e.fall -= 23.0f * dt;
         Vector3 wall;
+        const Vector3 before = e.position;
         bool ground = moveBox(e.position, Vector3(move.x, e.fall, move.z) * dt,
-                              ENEMY_RADIUS, ENEMY_HEIGHT, &wall, nullptr);
+                              type.radius, type.height, &wall, nullptr);
+        const float moved = Vector3(e.position.x - before.x, 0, e.position.z - before.z).length();
+        const bool charging = e.state == EnemyState::Charge;
 
+        // Salta escalones bajos al toparse con ellos (no durante la embestida).
         if (ground)
-            e.fall = wall.length() > 0 ? 7.5f : 0.0f;
+            e.fall = (wall.length() > 0 && !charging) ? 7.5f : 0.0f;
+
+        // Estrellarse contra una pared en plena embestida.
+        if (charging && wall.length() > 0 && e.stateTime > 0.08f &&
+            moved < type.chargeSpeed * dt * 0.4f) {
+            crashed = true;
+            e.state = EnemyState::Recover;
+            e.stateTime = 0;
+            e.hitDone = true;       // en Recover: "aturdido"
+            e.cooldown = 1.0f;
+            e.flash = 0.2f;
+            burst(e.position + e.dir * 0.8f + Vector3(0, 0.9f, 0), {1.0f, 0.8f, 0.4f}, 24, 5.0f, 0.1f);
+            dust(e.position + e.dir * 0.8f, 10, 3.5f);
+            addLight(e.position + e.dir * 1.0f + Vector3(0, 1.0f, 0), {1.0f, 0.7f, 0.3f}, 7.0f, 0.25f);
+            sound(Sfx::Crash, e.position);
+
+            if ((position_ - e.position).length() < 14.0f)
+                shake_ = std::max(shake_, 0.3f);
+        }
+
+        // Anti-atasco al perseguir.
+        if (e.state == EnemyState::Chase && move.length() > 0.5f) {
+            if (moved < type.speed * dt * 0.25f)
+                e.stuck += dt;
+            else
+                e.stuck = std::max(0.0f, e.stuck - dt * 2.0f);
+
+            if (e.stuck > 0.5f) {
+                e.stuck = 0;
+                e.detour = 0.8f;
+                Vector3 side(-aim.z, 0, aim.x);
+                e.dir = side * (randomUnit() < 0.5f ? -1.0f : 1.0f);
+            }
+        } else {
+            e.stuck = 0;
+        }
 
         if (e.position.y < -20.0f)
             e.health = 0;
 
         // Animacion segun lo que esta haciendo.
-        bool moving = Vector3(move.x, 0, move.z).length() > 0.6f;
+        const float horizontal = Vector3(move.x, 0, move.z).length();
+        bool moving = horizontal > 0.6f;
         int clip = type.clipIdle;
         float clipTime = time_ + e.idleDelay * 3.0f;
+        float blend = 0.16f;
 
-        if (e.state == EnemyState::Attack) {
+        switch (e.state) {
+        case EnemyState::Attack:
             clip = type.clipAttack;
             clipTime = e.stateTime;
-        } else if (moving && e.state == EnemyState::Chase) {
-            clip = type.clipWalk;
-            e.walkTime += dt * clampf(Vector3(move.x, 0, move.z).length() / std::max(0.1f, type.speed), 0.4f, 1.6f);
-            clipTime = e.walkTime;
+            break;
+        case EnemyState::Windup:
+            clip = type.clipWindup;
+            clipTime = e.stateTime;
+            blend = 0.12f;
+            break;
+        case EnemyState::Charge:
+            clip = type.clipCharge;
+            clipTime = e.stateTime;
+            blend = 0.05f;
+            break;
+        case EnemyState::Recover:
+            clip = type.clipRecover;
+            clipTime = e.stateTime;
+            blend = crashed ? 0.02f : 0.08f;
+            break;
+        default:
+            if (moving && e.state == EnemyState::Chase) {
+                clip = type.clipWalk;
+                e.walkTime += dt * clampf(horizontal / std::max(0.1f, type.speed), 0.4f, 1.6f);
+                clipTime = e.walkTime;
+            }
+            break;
         }
 
-        poseEnemy(e, dt, clip, clipTime);
+        // Pasos pesados: un golpe sordo cada vez que apoya un pie.
+        if (moving && e.state == EnemyState::Chase) {
+            const float cycle = anim.clipDuration(type.clipWalk, 0.6f);
+            const float before = std::fmod(e.walkTime - dt, cycle * 0.5f);
+            const float after = std::fmod(e.walkTime, cycle * 0.5f);
+
+            if (after < before && (position_ - e.position).length() < 18.0f)
+                sound(type.charger ? Sfx::StepLight : Sfx::StepHeavy, e.position);
+        }
+
+        poseEnemy(e, dt, clip, clipTime, blend);
     }
 
     for (size_t i = 0; i < enemies_.size();) {
@@ -954,6 +1269,7 @@ void Game::updateEnemies(float dt) {
         burst(center, {0.95f, 0.02f, 0.02f}, 60, 6.5f, 0.17f);
         addLight(center, {1.0f, 0.25f, 0.1f}, 8.0f, 0.35f);
         ++stats_.kills;
+        sound(Sfx::Kill, center);
         style_ = std::min(400.0f, style_ + type.score * (grounded_ ? 1.0f : 1.6f));
 
         // La sangre cura: premio por pelear de cerca.
@@ -1097,6 +1413,7 @@ void Game::finishTutorial() {
     for (size_t i = 0; i < ammo_.size(); ++i)
         ammo_[i] = level_->weapons[i].magazine;
 
+    sound2d(Sfx::Wave, 0.9f);
     showBanner("TUTORIAL COMPLETO", 3.0f);
 }
 
@@ -1115,6 +1432,7 @@ void Game::updateTutorial(float dt) {
     if (stepDone_ < 0) {
         if (stepProgress(s) >= 1.0f && stepTime_ >= 1.2f) {
             stepDone_ = 0;
+            sound2d(Sfx::Ding);
             addLight(eyePosition() + forward() * 0.6f, {0.3f, 1.0f, 0.5f}, 4.0f, 0.25f);
 
             for (int i = 0; i < 10; ++i)
@@ -1208,6 +1526,7 @@ void Game::update(const InputState& input, float dt) {
             waveTimer_ = 0;
             ++wave_;
             spawnWave();
+            sound2d(Sfx::Wave);
             showBanner("OLEADA " + std::to_string(wave_), 2.0f);
         }
     }
@@ -1215,6 +1534,11 @@ void Game::update(const InputState& input, float dt) {
     if (health_ <= 0) {
         health_ = 0;
         hurt_ = 0.8f;
+
+        if (!deathPlayed_) {
+            deathPlayed_ = true;
+            sound2d(Sfx::Death);
+        }
     }
 
     previous_ = input;

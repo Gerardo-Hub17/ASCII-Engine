@@ -38,7 +38,7 @@ Nada de geometria va en el codigo.
 - `assets/maps/*.aemap`: nivel (cajas, luces, cielo, niebla, armas, enemigos, modelos).
 - `assets/models/*.obj` + `.mtl`: modelos exportados de Blender (Wavefront). Los colores de vertice se respetan.
   Cada objeto (`o`) del OBJ es una parte que se puede animar.
-- `assets/models/*.aeanim`: animaciones (arma: reposo, caminar, disparo, recarga, cambio; enemigos: reposo, caminar, ataque).
+- `assets/models/*.aeanim`: animaciones (arma: reposo, caminar, disparo, recarga, cambio; enemigos: reposo, caminar, ataque; el Husk ademas: preparacion, embestida, frenada).
 - `assets/tutorials/*.aetut`: guion del tutorial (pasos, textos, objetivos, enemigos).
 - `assets/fonts/*.aefont`: tipografias.
 
@@ -82,6 +82,28 @@ empiezan las oleadas. En terminal, `--tutorial 0` lo salta.
 Animacion y efectos: balanceo y paso al caminar, inclinacion al esquivar, FOV al correr,
 retroceso y fogonazo al disparar, recarga animada, cambio de arma con bajada/subida,
 luces dinamicas (disparos, impactos, dash, llamas) y enemigos que se preparan, atacan y caminan.
+
+Enemigos:
+
+- **Husk** (rojo): rapido y con pausas. Se agacha y rasca el suelo como un corredor en la
+  linea de salida, fija su direccion y embiste en linea recta con las puas de los cuernos como
+  lanza. Esquivarlo es como esquivar a un toro: aparta el cuerpo de lado (o usa el dash, que
+  cuenta como esquiva perfecta y da estilo) justo cuando arranca. Si falla y se estrella contra
+  una pared, queda aturdido un buen rato: es tu momento para dispararle.
+- **Brute**: gorila acorazado: joroba, cabeza pequeña hundida entre los hombros, hombreras con púas
+  y puños enormes. Lento, pero su golpe avisa con un parpadeo rojo.
+
+Navegacion: al cargar el mapa se construye una malla del suelo a partir de las cajas
+(`game/Navigation.*`). Un unico campo de distancias hacia el jugador se recalcula unas
+4 veces por segundo y todos los enemigos lo siguen, rodeando obstaculos en vez de atorarse.
+Si aun asi uno se queda sin avanzar, rodea de lado un momento.
+
+Sonido: todo se sintetiza al iniciar (no hay archivos de audio): disparos, recarga, pasos,
+golpes, enemigos y una musica que sube de intensidad con el combate.
+
+- Android: AAudio. Wii: ASND (32 kHz). PC/terminal: se manda a `paplay`, `aplay`, `play` (sox)
+  o `ffplay`. En Termux: `pkg install pulseaudio` y `pulseaudio --start` (o `pkg install sox`).
+  `--sound 0` lo desactiva.
 
 Pistas del juego: el dash te hace invulnerable un instante, la sangre cura si estas cerca,
 y las oleadas crecen. Salto en pared: pegate a una pared y salta (hasta 3 veces en el aire).

@@ -23,4 +23,4 @@ set_target_properties(asciiengine PROPERTIES
     LINK_FLAGS "-u ANativeActivity_onCreate -Wl,-z,max-page-size=16384")
 
 target_link_libraries(asciiengine
-    native_app_glue android EGL GLESv2 log)
+    native_app_glue android aaudio EGL GLESv2 log)

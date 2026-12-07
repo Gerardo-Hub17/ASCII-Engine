@@ -75,6 +75,16 @@ struct EnemyType {
     float sight = 24.0f;     // distancia a la que te nota
     float hit = 0.5f;        // en que parte (0..1) de la animacion de ataque golpea
     int clipIdle = -1, clipWalk = -1, clipAttack = -1;
+
+    float radius = 0.45f;     // tamaño de colision (metros)
+    float height = 1.8f;
+
+    // style=charge: se agacha, hace una pausa y embiste en linea recta (como un toro).
+    bool charger = false;
+    float trigger = 9.0f;     // distancia maxima a la que empieza a prepararse
+    float chargeSpeed = 15.0f;
+    float chargeTime = 0.55f; // segundos maximos de embestida
+    int clipWindup = -1, clipCharge = -1, clipRecover = -1;
 };
 
 struct EnemySpawn {

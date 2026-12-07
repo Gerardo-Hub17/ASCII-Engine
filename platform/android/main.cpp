@@ -3,6 +3,7 @@
 #include <GLES2/gl2.h>
 #include <android/asset_manager.h>
 #include <android/log.h>
+#include <aaudio/AAudio.h>
 #include <android/window.h>
 #include <android_native_app_glue.h>
 
@@ -81,6 +82,8 @@ struct Vertex {
     uint8_t bg[4];
 };
 
+const int AUDIO_RATE = 48000;
+
 struct App {
     android_app* android = nullptr;
     EGLDisplay display = EGL_NO_DISPLAY;
@@ -95,6 +98,7 @@ struct App {
 
     Engine engine;
     bool engineReady = false;
+    AAudioStream* audioStream = nullptr;
 
     Touch touches[10];
     float turn = 0, lookUp = 0;
@@ -393,6 +397,63 @@ int32_t onInput(android_app* android, AInputEvent* event) {
     return 1;
 }
 
+// ---- Sonido (AAudio) -----------------------------------------------------
+// AAudio llama a este callback desde su propio hilo de baja latencia; el motor
+// mezcla ahi mismo (Audio es seguro entre el hilo del juego y este hilo).
+aaudio_data_callback_result_t audioCallback(AAudioStream*, void* user, void* data,
+                                            int32_t frames) {
+    static_cast<Audio*>(user)->render(static_cast<int16_t*>(data), frames);
+    return AAUDIO_CALLBACK_RESULT_CONTINUE;
+}
+
+void startAudio(App& app, int sampleRate) {
+    if (app.audioStream || !app.engine.audio.ready())
+        return;
+
+    AAudioStreamBuilder* builder = nullptr;
+
+    if (AAudio_createStreamBuilder(&builder) != AAUDIO_OK)
+        return;
+
+    AAudioStreamBuilder_setDirection(builder, AAUDIO_DIRECTION_OUTPUT);
+    AAudioStreamBuilder_setPerformanceMode(builder, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
+    AAudioStreamBuilder_setSharingMode(builder, AAUDIO_SHARING_MODE_SHARED);
+    AAudioStreamBuilder_setFormat(builder, AAUDIO_FORMAT_PCM_I16);
+    AAudioStreamBuilder_setChannelCount(builder, 2);
+    AAudioStreamBuilder_setSampleRate(builder, sampleRate);
+    AAudioStreamBuilder_setDataCallback(builder, audioCallback, &app.engine.audio);
+
+    AAudioStream* stream = nullptr;
+    aaudio_result_t result = AAudioStreamBuilder_openStream(builder, &stream);
+    AAudioStreamBuilder_delete(builder);
+
+    if (result != AAUDIO_OK) {
+        LOGE("AAudio no abrio: %s", AAudio_convertResultToText(result));
+        return;
+    }
+
+    app.audioStream = stream;
+    AAudioStream_requestStart(stream);
+}
+
+void pauseAudio(App& app) {
+    if (app.audioStream)
+        AAudioStream_requestPause(app.audioStream);
+}
+
+void resumeAudio(App& app) {
+    if (app.audioStream)
+        AAudioStream_requestStart(app.audioStream);
+}
+
+void stopAudio(App& app) {
+    if (app.audioStream) {
+        AAudioStream_requestStop(app.audioStream);
+        AAudioStream_close(app.audioStream);
+        app.audioStream = nullptr;
+    }
+}
+
 void onCommand(android_app* android, int32_t command) {
     App& app = *static_cast<App*>(android->userData);
 
@@ -406,9 +467,11 @@ void onCommand(android_app* android, int32_t command) {
         break;
     case APP_CMD_GAINED_FOCUS:
         app.focused = true;
+        resumeAudio(app);
         break;
     case APP_CMD_LOST_FOCUS:
         app.focused = false;
+        pauseAudio(app);
         for (Touch& t : app.touches)
             t = Touch{};
         break;
@@ -513,6 +576,7 @@ void android_main(android_app* android) {
 
     EngineConfig config;
     config.samples = 2;
+    config.sampleRate = AUDIO_RATE;
     config.labels.move = "PALANCA IZQ";
     config.labels.look = "DEDO DERECHO";
     config.labels.fire = "FUEGO";
@@ -527,6 +591,8 @@ void android_main(android_app* android) {
 
     if (!app.engineReady)
         LOGE("%s", error.c_str());
+    else
+        startAudio(app, AUDIO_RATE);
 
     auto last = std::chrono::steady_clock::now();
 
@@ -542,6 +608,7 @@ void android_main(android_app* android) {
                 source->process(android, source);
 
             if (android->destroyRequested) {
+                stopAudio(app);
                 closeDisplay(app);
                 return;
             }

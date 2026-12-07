@@ -223,9 +223,19 @@ bool Level::load(const FileSystem& fs, FontLibrary& fonts,
                     return fail("opcion invalida: " + w[i]);
 
                 std::string key = w[i].substr(0, eq);
-                float value = static_cast<float>(std::atof(w[i].c_str() + eq + 1));
+                std::string text = w[i].substr(eq + 1);
+                float value = static_cast<float>(std::atof(text.c_str()));
 
-                if (key == "range") e.range = value;
+                if (key == "style") {
+                    if (text == "charge") e.charger = true;
+                    else if (text != "melee") return fail("style=melee|charge");
+                }
+                else if (key == "radius") e.radius = std::max(0.2f, value);
+                else if (key == "height") e.height = std::max(0.8f, value);
+                else if (key == "trigger") e.trigger = value;
+                else if (key == "charge") e.chargeSpeed = std::max(4.0f, value);
+                else if (key == "chargetime") e.chargeTime = std::max(0.1f, value);
+                else if (key == "range") e.range = value;
                 else if (key == "sight") e.sight = value;
                 else if (key == "hit") e.hit = std::max(0.05f, std::min(0.95f, value));
                 else return fail("opcion desconocida: " + key);
@@ -235,6 +245,13 @@ bool Level::load(const FileSystem& fs, FontLibrary& fonts,
             e.clipIdle = anim.findClip("idle");
             e.clipWalk = anim.findClip("walk");
             e.clipAttack = anim.findClip("attack");
+            e.clipWindup = anim.findClip("windup");
+            e.clipCharge = anim.findClip("charge");
+            e.clipRecover = anim.findClip("recover");
+
+            if (e.charger && (e.clipWindup < 0 || e.clipCharge < 0 || e.clipRecover < 0))
+                return fail("style=charge necesita los clips windup, charge y recover en " + w[3]);
+
             enemyTypes.push_back(e);
         } else if (cmd == "enemy" && w.size() >= 5) {
             int type = findEnemyType(w[1]);

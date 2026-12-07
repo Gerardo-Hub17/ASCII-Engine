@@ -28,6 +28,7 @@ bool Engine::init(const FileSystem& fs, const EngineConfig& config, std::string&
     if (fonts_.find("gothic") < 0)
         fonts_.load(fs, "gothic", ignored);
 
+    audio.init(config.sampleRate);
     game_.reset(new Game());
     game_->start(level_.get(), config.labels, config.tutorial);
     resize(config.cols, config.rows, config.aspect);
@@ -52,8 +53,41 @@ void Engine::resize(int cols, int rows, float aspect) {
 }
 
 void Engine::update(const InputState& input, float dt) {
-    if (game_)
-        game_->update(input, dt);
+    if (!game_)
+        return;
+
+    game_->update(input, dt);
+
+    // Los sonidos del juego se reparten en estereo segun donde esta el jugador.
+    soundEvents_.clear();
+    game_->takeSounds(soundEvents_);
+
+    if (!audio.ready())
+        return;
+
+    const Vector3 ear = game_->position() + Vector3(0, game_->eyeHeightNow(), 0);
+    const float yaw = game_->yaw();
+    const Vector3 right(std::cos(yaw), 0, -std::sin(yaw));
+
+    for (const SoundEvent& e : soundEvents_) {
+        float volume = e.volume, pan = 0.0f;
+
+        if (e.positional) {
+            Vector3 d = e.position - ear;
+            const float distance = d.length();
+
+            // Se oye menos con la distancia y se desplaza hacia su lado.
+            volume *= 1.0f / (1.0f + distance * distance / 90.0f);
+
+            if (distance > 0.5f)
+                pan = Vector3::dot(d * (1.0f / distance), right) * 0.85f;
+        }
+
+        if (volume > 0.01f)
+            audio.play(e.id, volume, pan, e.pitch);
+    }
+
+    audio.setMusic(game_->musicIntensity(), game_->musicOn());
 }
 
 const CellBuffer& Engine::render() {

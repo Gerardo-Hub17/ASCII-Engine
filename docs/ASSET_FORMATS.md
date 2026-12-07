@@ -3,7 +3,7 @@
 Version: 0.3
 Status: Initial specification
 
-## 0. Formatos implementados (v0.3)
+## 0. Formatos implementados (v0.4)
 
 ### Modelos: Wavefront OBJ + MTL
 Se exporta de Blender con Archivo > Exportar > Wavefront (.obj), con
@@ -40,9 +40,23 @@ Una orden por linea; `#` inicia un comentario. Unidades en metros, Y arriba.
     jumppad x y z fuerza
     flame x y z  r g b  radio velocidad     luz de llama que parpadea
     weapon nombre <obj> <aeanim> dano perdigones dispersion cadencia cargador recarga
-    enemytype nombre <obj> <aeanim> vida velocidad dano puntos [range=m] [sight=m] [hit=0..1]
+    enemytype nombre <obj> <aeanim> vida velocidad dano puntos [opciones]
+        range=m sight=m hit=0..1        alcance del golpe, vision, momento del golpe
+        radius=m height=m               cuerpo (colision y navegacion), por tipo
+        style=melee|charge              melee (defecto): perseguir y golpear;
+                                        charge: embestida (ver abajo)
+        trigger=m                       (charge) distancia a la que empieza a prepararse
+        charge=m/s chargetime=s         (charge) velocidad de embestida y duracion de la subida
     enemy tipo x y z                        enemigos de las oleadas
     tutorial <archivo.aetut>                tutorial que se juega al empezar
+
+`style=charge` exige en el `.aeanim` los clips `windup` (once), `charge` (loop) y `recover` (once).
+Secuencia: perseguir, preparacion (pausa agachado; la direccion se fija 0.25 s antes de acabar),
+embestida en linea recta (la punta de las puas golpea 0.8 m por delante), frenada.
+Si choca con una pared la frenada dura mas. Un dash durante la embestida es esquiva perfecta.
+
+La navegacion se genera sola desde las cajas: bloquea lo que sea mas alto que 1.15 m y este
+dentro de la altura del enemigo, inflado por su `radius`. No requiere ningun archivo.
 
 `recarga` son segundos. `hit` es el momento (0..1) de la animacion `attack` en que
 cae el golpe del enemigo; antes de eso el enemigo parpadea en rojo como aviso.
@@ -63,7 +77,7 @@ o se escribe a mano.
                                                  interpolacion suave entre keys)
 
 Clips que usa el juego. Arma: `idle walk fire reload swap_in swap_out`.
-Enemigo: `idle walk attack`. Si falta uno, se usa la pose de reposo.
+Enemigo: `idle walk attack` (melee) o `idle walk windup charge recover` (charge). Si falta uno, se usa la pose de reposo.
 
 ### Tutorial: .aetut
 

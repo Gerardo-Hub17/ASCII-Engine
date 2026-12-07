@@ -10,6 +10,7 @@ BUILD := $(ROOT)/build/wii
 NAME  := asciiengine
 
 SOURCES := $(wildcard $(ROOT)/engine/assets/*.cpp) \
+           $(wildcard $(ROOT)/engine/audio/*.cpp) \
            $(wildcard $(ROOT)/engine/core/*.cpp) \
            $(wildcard $(ROOT)/engine/renderer/*.cpp) \
            $(wildcard $(ROOT)/game/*.cpp) \
@@ -23,7 +24,7 @@ VPATH := $(sort $(dir $(SOURCES)))
 
 INCLUDES := -I$(ROOT)/engine -I$(ROOT)/game -I$(LIBOGC_INC)
 FLAGS    := -O3 -Wall -std=gnu++17 -fno-exceptions -fno-rtti $(MACHDEP) $(INCLUDES)
-LIBS     := -lfat -lwiiuse -lbte -logc -lm
+LIBS     := -lfat -lwiiuse -lbte -lasnd -logc -lm
 
 .PHONY: all clean
 

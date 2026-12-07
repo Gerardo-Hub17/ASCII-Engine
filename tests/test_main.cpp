@@ -7,6 +7,8 @@
 #include <vector>
 
 #include "Game.hpp"
+#include "Navigation.hpp"
+#include "audio/Audio.hpp"
 #include "assets/Animation.hpp"
 #include "assets/Tutorial.hpp"
 #include "core/Engine.hpp"
@@ -267,6 +269,281 @@ int main(int argc, char** argv) {
             engine.update(idle, dt);
         CHECK(game.wave() >= 1 && game.enemiesAlive() > 0);
         engine.render();
+    }
+
+    // ---------------- Navegacion: los enemigos encuentran camino siempre ----------------
+    {
+        Level level;
+        FontLibrary navFonts;
+        CHECK(level.load(files, navFonts, "maps/arena.aemap", error));
+        Navigation nav;
+        nav.build(level.solids, 0.78f, 1.15f, 1.8f);
+        CHECK(nav.freeCells() > 500);
+
+        const float targets[4][2] = {{0, 15}, {-12, -12}, {14, 0}, {0, -17}};
+        int tried = 0, failed = 0, blockedSteps = 0;
+
+        for (const auto& t : targets) {
+            Vector3 target(t[0], 0, t[1]);
+            nav.update(target, 1.0f);
+
+            // Desde una malla de puntos de toda la arena, siguiendo solo steer().
+            for (float x = -19; x <= 19; x += 2.3f) {
+                for (float z = -19; z <= 19; z += 2.3f) {
+                    if (!nav.walkable(x, z) || nav.distanceTo(Vector3(x, 0, z)) < 0)
+                        continue;
+
+                    ++tried;
+                    Vector3 p(x, 0, z);
+                    bool arrived = false;
+
+                    for (int step = 0; step < 500 && !arrived; ++step) {
+                        Vector3 d = nav.steer(p);
+                        p = p + d * 0.2f;
+                        // Rozar una esquina por unos centimetros no cuenta: el cuerpo real
+                        // ya lleva margen extra. Entrar de verdad en un bloque, si.
+                        const float m = 0.15f;
+                        const bool deep = !nav.walkable(p.x, p.z) && !nav.walkable(p.x + m, p.z) &&
+                                          !nav.walkable(p.x - m, p.z) && !nav.walkable(p.x, p.z + m) &&
+                                          !nav.walkable(p.x, p.z - m);
+
+                        if (deep) {
+                            ++blockedSteps;
+                            if (blockedSteps <= 5)
+                                std::printf("  bloqueado en (%.2f,%.2f) desde (%.1f,%.1f) hacia (%.0f,%.0f) paso %d\n",
+                                            p.x, p.z, x, z, t[0], t[1], step);
+                        }
+                        arrived = (p - target).length() < 1.6f;
+                    }
+
+                    failed += !arrived;
+                }
+            }
+        }
+
+        std::printf("navegacion: %d recorridos, %d fallidos, %d pasos en celdas bloqueadas\n",
+                    tried, failed, blockedSteps);
+        CHECK(tried > 300);
+        CHECK(failed == 0);
+        CHECK(blockedSteps == 0);
+
+        // Rodea el obelisco central en vez de chocar con el.
+        nav.update(Vector3(0, 0, 8), 1.0f);
+        Vector3 d = nav.steer(Vector3(0, 0, -6));
+        CHECK(d.length() > 0.9f);
+    }
+
+    // En la partida real tambien llegan hasta el jugador (todos los tipos, muchos puntos de salida).
+    {
+        int reached = 0, total = 0;
+
+        const float starts[][2] = {{-17, -17}, {17, -17}, {-17, 17}, {17, 17}, {0, -17},
+                                   {-6, -6}, {6, -6}, {-15, 0}, {15, 0}, {0, 8}};
+
+        for (const char* type : {"husk", "brute"}) {
+            for (const auto& st : starts) {
+                Engine e2;
+                EngineConfig c2;
+                c2.tutorial = false;
+                CHECK(e2.init(files, c2, error));
+                Game& g2 = e2.game();
+                g2.debugPlace({0, 0, 15}, 0, 0);
+                g2.debugSpawn(type, {st[0], 0, st[1]}, true);
+                float best = 1e9f;
+                InputState idle;
+
+                for (int i = 0; i < 60 * 25 && g2.health() > 0; ++i) {
+                    e2.update(idle, 1.0f / 60.0f);
+
+                    for (const Vector3& p : g2.enemyPositions())
+                        best = std::min(best, (p - g2.position()).length());
+                }
+
+                ++total;
+                reached += best < 3.2f;
+            }
+        }
+
+        std::printf("llegada a la partida: %d de %d\n", reached, total);
+        CHECK(reached >= total - 1);
+    }
+
+    // ---------------- Embestida del Husk ----------------
+    {
+        auto runCharge = [&](int mode, int& states, float& healthAfter, float& peakSpeed,
+                             float& windupSpeed) {
+            Engine e2;
+            EngineConfig c2;
+            c2.tutorial = false;
+            e2.init(files, c2, error);
+            Game& g2 = e2.game();
+            g2.debugPlace({0, 0, 15}, 0, 0);
+            const int id = g2.debugSpawn("husk", {0, 0, 7.5f}, true);
+            Vector3 last = g2.enemyPositions()[0];
+            int lastState = -1;
+            states = 0;
+            peakSpeed = windupSpeed = 0;
+            healthAfter = 100;
+            InputState in;
+            bool moved = false;
+
+            for (int i = 0; i < 60 * 12; ++i) {
+                in = InputState();
+                int st = g2.debugEnemyState(id);
+
+                // mode 1: se aparta de lado justo cuando empieza la embestida
+                if (mode == 1 && st == 4 && !moved) {
+                    g2.debugPlace({g2.position().x + 4.0f, 0, g2.position().z}, 0, 0);
+                    moved = true;
+                }
+
+                // mode 2: esquiva con el dash cuando la embestida esta cerca
+                if (mode == 2 && st == 4) {
+                    float d = (g2.enemyPositions()[0] - g2.position()).length();
+                    in.dash = d < 3.5f && !moved;
+                    in.moveX = 1;
+                    moved = moved || in.dash;
+                }
+
+                e2.update(in, 1.0f / 60.0f);
+
+                st = g2.debugEnemyState(id);
+                Vector3 now = g2.enemyPositions()[0];
+                float speed = Vector3(now.x - last.x, 0, now.z - last.z).length() * 60.0f;
+                last = now;
+
+                if (st == 3) windupSpeed = speed;   // al final de la preparacion debe estar quieto
+                if (st == 4) peakSpeed = std::max(peakSpeed, speed);
+
+                if (st != lastState && lastState != -1)
+                    states |= 1 << st;
+
+                lastState = st;
+                healthAfter = g2.health();
+
+                if (st == 5)
+                    break;   // solo se juzga la primera embestida
+
+                if (g2.health() <= 0)
+                    break;
+            }
+        };
+
+        int states = 0;
+        float health = 0, peak = 0, windup = 0;
+
+        // Sin esquivar: pasa por Windup (3), Charge (4) y Recover (5), y la lanza duele.
+        runCharge(0, states, health, peak, windup);
+        std::printf("embestida: estados=%d vida=%.0f velocidad max=%.1f en preparacion=%.2f\n",
+                    states, health, peak, windup);
+        CHECK((states & (1 << 3)) && (states & (1 << 4)));
+        CHECK(peak > 11.0f);       // la embestida es mucho mas rapida que correr (5.6)
+        CHECK(windup < 1.0f);      // en la preparacion esta casi quieto
+        CHECK(health < 100.0f);
+
+        // Apartandose de lado cuando arranca: no toca (como esquivar a un toro).
+        runCharge(1, states, health, peak, windup);
+        CHECK(states & (1 << 4));
+        CHECK(health > 99.0f);
+
+        // El dash da invulnerabilidad.
+        runCharge(2, states, health, peak, windup);
+        CHECK(states & (1 << 4));
+        CHECK(health > 99.0f);
+    }
+
+    // ---------------- Sonido ----------------
+    {
+        Audio audio;
+        CHECK(!audio.init(0));
+        CHECK(!audio.ready());
+        CHECK(audio.init(22050));
+        CHECK(audio.ready());
+
+        for (int i = 0; i < static_cast<int>(Sfx::Count); ++i) {
+            const std::vector<int16_t>& smp = audio.sample(static_cast<Sfx>(i));
+            CHECK(smp.size() > 400);
+
+            long long sum = 0;
+            int peak = 0;
+
+            for (int16_t v : smp) {
+                peak = std::max(peak, std::abs(static_cast<int>(v)));
+                sum += v;
+            }
+
+            // Nivel razonable, sin saturar y sin componente continua.
+            CHECK(peak > 6000 && peak < 32700);
+            CHECK(std::llabs(sum) / static_cast<long long>(smp.size()) < peak / 8);
+            CHECK(smp.front() == 0 || std::abs(static_cast<int>(smp.front())) < 4000);
+            CHECK(std::abs(static_cast<int>(smp.back())) < 600);
+        }
+
+        // Mezcla: muchos sonidos a la vez no revientan ni pasan de 16 bits.
+        std::vector<int16_t> out(2048 * 2);
+
+        for (int i = 0; i < 100; ++i)
+            audio.play(static_cast<Sfx>(i % static_cast<int>(Sfx::Count)), 1.5f, (i % 5 - 2) * 0.5f);
+
+        audio.setMusic(1.0f, true);
+        int loudest = 0;
+
+        for (int block = 0; block < 40; ++block) {
+            audio.render(out.data(), 2048);
+
+            for (int16_t v : out)
+                loudest = std::max(loudest, std::abs(static_cast<int>(v)));
+        }
+
+        CHECK(audio.activeVoices() <= 20);
+        CHECK(loudest > 5000 && loudest < 32000);
+
+        // La musica suena sola y cambia con la intensidad.
+        Audio m1, m2;
+        CHECK(m1.init(22050) && m2.init(22050));
+        m1.setMusic(0.1f, true);
+        m2.setMusic(1.0f, true);
+        double e1 = 0, e2 = 0;
+
+        for (int block = 0; block < 120; ++block) {
+            m1.render(out.data(), 2048);
+            for (int16_t v : out) e1 += static_cast<double>(v) * v;
+            m2.render(out.data(), 2048);
+            for (int16_t v : out) e2 += static_cast<double>(v) * v;
+        }
+
+        std::printf("energia musica: baja=%.3g alta=%.3g\n", e1, e2);
+        CHECK(e1 > 1e9);
+        CHECK(e2 > e1 * 1.5);
+
+        // Sin musica y sin sonidos: silencio exacto.
+        Audio quiet;
+        quiet.init(22050);
+        quiet.render(out.data(), 2048);
+        long long total = 0;
+        for (int16_t v : out) total += std::abs(static_cast<int>(v));
+        CHECK(total == 0);
+
+        // Integrado: el juego completo emite sonidos al jugar.
+        Engine sonic;
+        EngineConfig sc;
+        sc.sampleRate = 22050;
+        sc.tutorial = false;
+        CHECK(sonic.init(files, sc, error));
+        InputState act;
+        act.fire = true;
+        act.moveY = 1;
+        int voicesSeen = 0;
+
+        for (int i = 0; i < 60 * 6; ++i) {
+            act.jump = (i % 50) == 0;
+            sonic.update(act, 1.0f / 60.0f);
+            sonic.audio.render(out.data(), 800);
+            voicesSeen = std::max(voicesSeen, sonic.audio.activeVoices());
+        }
+
+        std::printf("voces simultaneas vistas en juego: %d\n", voicesSeen);
+        CHECK(voicesSeen >= 2);
     }
 
     // Omitir el tutorial desde el principio lleva a las oleadas.

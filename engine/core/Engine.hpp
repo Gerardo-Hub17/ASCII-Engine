@@ -2,12 +2,14 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "Input.hpp"
 #include "../assets/FileSystem.hpp"
 #include "../renderer/CellBuffer.hpp"
 #include "../renderer/Framebuffer.hpp"
 #include "../renderer/GlyphRenderer.hpp"
+#include "../audio/Audio.hpp"
 
 namespace ASCIIEngine {
 
@@ -22,6 +24,7 @@ struct EngineConfig {
     std::string map = "maps/arena.aemap";
     ControlLabels labels;               // nombres de los controles para el tutorial
     bool tutorial = true;
+    int sampleRate = 0;                 // 0 = sin sonido; si no, frecuencia del dispositivo
 };
 
 class Engine {
@@ -40,6 +43,7 @@ public:
     const Game& game() const { return *game_; }
     void setLabels(const ControlLabels& labels);
     GlyphRenderer glyphs;
+    Audio audio;                        // el backend llama a audio.render() para llenar el dispositivo
 
 private:
     EngineConfig config_;
@@ -48,6 +52,7 @@ private:
     std::unique_ptr<Game> game_;
     std::unique_ptr<Framebuffer> frame_;
     CellBuffer cells_;
+    std::vector<SoundEvent> soundEvents_;
 };
 
 }

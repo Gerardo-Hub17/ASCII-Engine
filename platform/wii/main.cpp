@@ -1,4 +1,5 @@
 // Nintendo Wii: GX dibuja las celdas como cuadrados texturizados.
+#include <asndlib.h>
 #include <fat.h>
 #include <gccore.h>
 #include <malloc.h>
@@ -229,6 +230,59 @@ float axis(int pos, int min, int center, int max) {
     return deadZone(static_cast<float>(pos - center) / range, 0.18f);
 }
 
+// ---- Sonido -------------------------------------------------------------
+// ASND reproduce bloques en una voz estereo. Sin hilos propios: cada vuelta del
+// bucle principal rellena el bloque libre (el motor genera el PCM en Audio::render).
+const int AUDIO_RATE = 32000;
+const int AUDIO_FRAMES = 1600;                    // 50 ms por bloque (multiplo de 8 para DMA)
+const int AUDIO_BUFFERS = 3;
+const int AUDIO_BYTES = AUDIO_FRAMES * 2 * static_cast<int>(sizeof(s16));
+s16 audioBuffer[AUDIO_BUFFERS][AUDIO_FRAMES * 2] __attribute__((aligned(32)));
+int audioNext = 0;
+bool audioOn = false;
+
+void audioFill(Audio& audio, int index) {
+    audio.render(audioBuffer[index], AUDIO_FRAMES);
+    DCFlushRange(audioBuffer[index], AUDIO_BYTES);
+}
+
+void audioStart(Audio& audio) {
+    if (!audio.ready())
+        return;
+
+    ASND_Init();
+    ASND_Pause(0);
+    audioFill(audio, 0);
+    audioFill(audio, 1);
+    ASND_SetVoice(0, VOICE_STEREO_16BIT, AUDIO_RATE, 0, audioBuffer[0], AUDIO_BYTES, 255, 255, NULL);
+    ASND_AddVoice(0, audioBuffer[1], AUDIO_BYTES);
+    audioNext = 2;
+    audioOn = true;
+}
+
+// Se llama varias veces por cuadro: si la voz espera un bloque, se le da.
+void audioPump(Audio& audio) {
+    if (!audioOn)
+        return;
+
+    for (int i = 0; i < 2 && ASND_StatusVoice(0) == SND_WAITING; ++i) {
+        audioFill(audio, audioNext);
+
+        if (ASND_AddVoice(0, audioBuffer[audioNext], AUDIO_BYTES) != SND_OK)
+            break;
+
+        audioNext = (audioNext + 1) % AUDIO_BUFFERS;
+    }
+}
+
+void audioStop() {
+    if (audioOn) {
+        ASND_Pause(1);
+        ASND_End();
+        audioOn = false;
+    }
+}
+
 // Mando en uso: decide como se llaman los controles en el tutorial.
 enum PadMode { MODE_GAMECUBE, MODE_CLASSIC, MODE_NUNCHUK, MODE_WIIMOTE };
 
@@ -395,6 +449,7 @@ int main(int, char**) {
     config.rows = 40;
     config.samples = 1;
     config.aspect = wide ? 16.0f / 9.0f : 4.0f / 3.0f;
+    config.sampleRate = AUDIO_RATE;
 
     Engine engine;
     std::string error;
@@ -406,6 +461,7 @@ int main(int, char**) {
 
     initGX();
     uploadAtlas(engine.fonts());
+    audioStart(engine.audio);
 
     u64 last = gettime();
     PadMode shownMode = MODE_GAMECUBE;
@@ -427,10 +483,14 @@ int main(int, char**) {
             engine.setLabels(labelsFor(mode));
         }
 
+        audioPump(engine.audio);
         engine.update(input, dt);
+        audioPump(engine.audio);
         present(engine.render());
+        audioPump(engine.audio);
     }
 
+    audioStop();
     VIDEO_SetBlack(TRUE);
     VIDEO_Flush();
     VIDEO_WaitVSync();
