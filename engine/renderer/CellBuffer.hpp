@@ -13,6 +13,7 @@ struct Cell {
     uint16_t glyph = 0;
     Pixel fg;
     Pixel bg;
+    uint8_t bgAlpha = 255;   // 255 = fondo opaco; menos deja ver la imagen de debajo (modo graficos)
 };
 
 // Resultado final de un cuadro. Los backends solo tienen que dibujar esto.
@@ -21,11 +22,19 @@ public:
     int cols = 0;
     int rows = 0;
     std::vector<Cell> cells;
+    bool overlay = false;     // capa transparente encima de una imagen (modo graficos)
 
     void resize(int c, int r) {
         cols = c;
         rows = r;
         cells.assign(static_cast<size_t>(c) * r, Cell{});
+    }
+
+    // Deja todas las celdas vacias y transparentes (para volver a dibujar el HUD).
+    void clearOverlay() {
+        Cell empty;
+        empty.bgAlpha = 0;
+        cells.assign(static_cast<size_t>(cols) * rows, empty);
     }
 
     Cell* at(int x, int y) {
@@ -46,8 +55,10 @@ public:
     void printBig(const FontLibrary& fonts, int shapeFont, int x, int y,
                   const std::string& text, Pixel fg, uint16_t fill);
 
-    // Dibuja las celdas a una imagen RGB (capturas y pruebas).
-    std::vector<uint8_t> toRGB(const FontLibrary& fonts, int& width, int& height) const;
+    // Dibuja las celdas a una imagen RGB (capturas y pruebas). Si hay `image`, las celdas
+    // con fondo transparente dejan ver esa imagen (modo graficos).
+    std::vector<uint8_t> toRGB(const FontLibrary& fonts, int& width, int& height,
+                               const Framebuffer* image = nullptr) const;
 };
 
 }

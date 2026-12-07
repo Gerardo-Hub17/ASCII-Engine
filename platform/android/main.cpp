@@ -16,6 +16,7 @@
 
 #include "Game.hpp"
 #include "core/Engine.hpp"
+#include "core/Settings.hpp"
 
 using namespace ASCIIEngine;
 
@@ -68,7 +69,19 @@ const Button BUTTONS[] = {
 };
 constexpr int BUTTON_COUNT = sizeof(BUTTONS) / sizeof(BUTTONS[0]);
 
-enum class Role { None, Move, Look, Button };
+// Ajustes de imagen, arriba a la derecha: detalle -/+ y caracteres <-> graficos.
+struct MenuButton {
+    float x, y, radius;
+};
+
+const MenuButton MENU[] = {
+    {0.64f, 0.055f, 0.050f},   // DET -
+    {0.75f, 0.055f, 0.050f},   // DET +
+    {0.87f, 0.055f, 0.058f},   // VISTA
+};
+constexpr int MENU_COUNT = sizeof(MENU) / sizeof(MENU[0]);
+
+enum class Role { None, Move, Look, Button, Menu };
 
 struct Touch {
     Role role = Role::None;
@@ -94,6 +107,11 @@ struct App {
 
     GLuint program = 0, texture = 0, buffer = 0;
     GLint sizeLocation = -1;
+
+    // Modo graficos: la imagen del mundo es una textura RGB a pantalla completa.
+    GLuint imageProgram = 0, imageTexture = 0;
+    int imageWidth = 0, imageHeight = 0;
+    std::string settingsPath;
     std::vector<Vertex> vertices;
 
     Engine engine;
@@ -128,19 +146,21 @@ void createResources(App& app) {
         "attribute vec2 aPos; attribute vec2 aUv;\n"
         "attribute vec4 aFg; attribute vec4 aBg;\n"
         "uniform vec2 uSize;\n"
-        "varying vec2 vUv; varying vec3 vFg; varying vec3 vBg;\n"
+        "varying vec2 vUv; varying vec3 vFg; varying vec4 vBg;\n"
         "void main() {\n"
-        "  vUv = aUv; vFg = aFg.rgb; vBg = aBg.rgb;\n"
+        "  vUv = aUv; vFg = aFg.rgb; vBg = aBg;\n"
         "  gl_Position = vec4(aPos.x / uSize.x * 2.0 - 1.0,\n"
         "                     1.0 - aPos.y / uSize.y * 2.0, 0.0, 1.0);\n"
         "}\n";
     const char* fs =
         "precision mediump float;\n"
         "uniform sampler2D uAtlas;\n"
-        "varying vec2 vUv; varying vec3 vFg; varying vec3 vBg;\n"
+        "varying vec2 vUv; varying vec3 vFg; varying vec4 vBg;\n"
         "void main() {\n"
         "  float a = texture2D(uAtlas, vUv).a;\n"
-        "  gl_FragColor = vec4(mix(vBg, vFg, a), 1.0);\n"
+        "  float outA = a + (1.0 - a) * vBg.a;\n"        // fondo opaco: igual que antes
+        "  vec3 color = (vFg * a + vBg.rgb * vBg.a * (1.0 - a)) / max(outA, 0.001);\n"
+        "  gl_FragColor = vec4(color, outA);\n"
         "}\n";
 
     app.program = glCreateProgram();
@@ -167,6 +187,32 @@ void createResources(App& app) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
     glGenBuffers(1, &app.buffer);
+
+    // Programa de la imagen (modo graficos): un rectangulo con la textura.
+    const char* ivs =
+        "attribute vec2 aPos; attribute vec2 aUv;\n"
+        "varying vec2 vUv;\n"
+        "void main() { vUv = aUv; gl_Position = vec4(aPos, 0.0, 1.0); }\n";
+    const char* ifs =
+        "precision mediump float;\n"
+        "uniform sampler2D uImage;\n"
+        "varying vec2 vUv;\n"
+        "void main() { gl_FragColor = vec4(texture2D(uImage, vUv).rgb, 1.0); }\n";
+    app.imageProgram = glCreateProgram();
+    glAttachShader(app.imageProgram, compile(GL_VERTEX_SHADER, ivs));
+    glAttachShader(app.imageProgram, compile(GL_FRAGMENT_SHADER, ifs));
+    glBindAttribLocation(app.imageProgram, 0, "aPos");
+    glBindAttribLocation(app.imageProgram, 1, "aUv");
+    glLinkProgram(app.imageProgram);
+
+    glGenTextures(1, &app.imageTexture);
+    glBindTexture(GL_TEXTURE_2D, app.imageTexture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    app.imageWidth = app.imageHeight = 0;
+    glBindTexture(GL_TEXTURE_2D, app.texture);
 }
 
 void resizeEngine(App& app) {
@@ -230,6 +276,8 @@ void closeDisplay(App& app) {
     app.surface = EGL_NO_SURFACE;
     app.context = EGL_NO_CONTEXT;
     app.program = app.texture = app.buffer = 0;
+    app.imageProgram = app.imageTexture = 0;
+    app.imageWidth = app.imageHeight = 0;
 }
 
 void drawControls(App& app, CellBuffer& cells) {
@@ -276,6 +324,31 @@ void drawControls(App& app, CellBuffer& cells) {
 
         std::string label = b.label;
         cells.print(fonts, 0, cx - static_cast<int>(label.size()) / 2, cy, label, color);
+    }
+
+    // Botones de ajustes (arriba a la derecha).
+    {
+        const bool gfx = app.engine.graphics();
+        const std::string labels[MENU_COUNT] = {"DET -", "DET +", gfx ? "LETRAS" : "GRAFICOS"};
+        const bool disabled[MENU_COUNT] = {app.engine.detail() <= 0,
+                                           app.engine.detail() >= app.engine.detailCount() - 1,
+                                           false};
+
+        for (int i = 0; i < MENU_COUNT; ++i) {
+            const MenuButton& m = MENU[i];
+            const Pixel color = disabled[i] ? Pixel{90, 90, 100} : Pixel{235, 235, 245};
+            const int cx = static_cast<int>(m.x * cells.cols);
+            const int cy = static_cast<int>(m.y * cells.rows);
+
+            for (int a = 0; a < 16; ++a) {
+                float t = a * 6.2831853f / 16.0f;
+                cells.put(cx + static_cast<int>(std::lround(std::cos(t) * m.radius * cells.cols / aspect)),
+                          cy + static_cast<int>(std::lround(std::sin(t) * m.radius * cells.rows)),
+                          fonts.textGlyph(0, 'o'), color);
+            }
+
+            cells.print(fonts, 0, cx - static_cast<int>(labels[i].size()) / 2, cy, labels[i], color);
+        }
     }
 
     for (const Touch& t : app.touches) {
@@ -330,6 +403,26 @@ void touchDown(App& app, Touch& t, float x, float y) {
     t = Touch{};
     t.startX = t.x = x;
     t.startY = t.y = y;
+
+    // Ajustes de imagen: se aplican al tocar, una sola vez.
+    for (int i = 0; i < MENU_COUNT; ++i) {
+        float dx = x - MENU[i].x * app.width;
+        float dy = y - MENU[i].y * app.height;
+        float r = MENU[i].radius * app.height * 1.2f;
+
+        if (dx * dx + dy * dy <= r * r) {
+            t.role = Role::Menu;
+
+            if (app.engineReady) {
+                if (i == 0) app.engine.setDetail(app.engine.detail() - 1);
+                else if (i == 1) app.engine.setDetail(app.engine.detail() + 1);
+                else app.engine.setMode(app.engine.graphics() ? RenderMode::Characters
+                                                              : RenderMode::Graphics);
+            }
+
+            return;
+        }
+    }
 
     for (int i = 0; i < BUTTON_COUNT; ++i) {
         float dx = x - BUTTONS[i].x * app.width;
@@ -506,6 +599,50 @@ void drawFrame(App& app) {
     CellBuffer& cells = app.engine.cells();
     drawControls(app, cells);
 
+    if (app.engine.settingsChanged() && !app.settingsPath.empty())
+        saveSettings(app.settingsPath, app.engine);
+
+    glDisable(GL_DEPTH_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    auto offset = [](size_t n) { return reinterpret_cast<const void*>(n); };
+
+    // --- Modo graficos: la imagen del mundo ocupa toda la pantalla ---
+    const bool graphics = app.engine.graphics();
+
+    if (graphics) {
+        const Framebuffer& image = app.engine.image();
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, app.imageTexture);
+
+        if (image.width != app.imageWidth || image.height != app.imageHeight) {
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, image.width, image.height, 0, GL_RGB,
+                         GL_UNSIGNED_BYTE, image.pixels.data());
+            app.imageWidth = image.width;
+            app.imageHeight = image.height;
+        } else {
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, image.width, image.height, GL_RGB,
+                            GL_UNSIGNED_BYTE, image.pixels.data());
+        }
+
+        // x, y (pantalla -1..1), u, v (la fila 0 de la imagen es la de arriba)
+        static const float quad[16] = {-1, 1, 0, 0,   1, 1, 1, 0,   -1, -1, 0, 1,   1, -1, 1, 1};
+        glUseProgram(app.imageProgram);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glEnableVertexAttribArray(0);
+        glEnableVertexAttribArray(1);
+        glDisableVertexAttribArray(2);
+        glDisableVertexAttribArray(3);
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), quad);
+        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), quad + 2);
+        glDisable(GL_BLEND);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        glEnable(GL_BLEND);
+        glBindTexture(GL_TEXTURE_2D, app.texture);
+    }
+
+    // --- Caracteres: el mundo (modo caracteres) o solo el HUD (modo graficos) ---
     const FontLibrary& fonts = app.engine.fonts();
     const float du = static_cast<float>(GLYPH_W) / fonts.atlasWidth();
     const float dv = static_cast<float>(GLYPH_H) / fonts.atlasHeight();
@@ -515,6 +652,10 @@ void drawFrame(App& app) {
     for (int y = 0; y < cells.rows; ++y) {
         for (int x = 0; x < cells.cols; ++x) {
             const Cell& c = cells.cells[y * cells.cols + x];
+
+            if (graphics && c.glyph == 0 && c.bgAlpha == 0)
+                continue;   // transparente: se ve la imagen
+
             float x0 = x * GLYPH_W, y0 = y * GLYPH_H;
             float x1 = x0 + GLYPH_W, y1 = y0 + GLYPH_H;
             float u0 = (c.glyph % ATLAS_COLUMNS) * du;
@@ -522,10 +663,10 @@ void drawFrame(App& app) {
             float u1 = u0 + du, v1 = v0 + dv;
 
             Vertex q[4] = {
-                {x0, y0, u0, v0, {c.fg.r, c.fg.g, c.fg.b, 255}, {c.bg.r, c.bg.g, c.bg.b, 255}},
-                {x1, y0, u1, v0, {c.fg.r, c.fg.g, c.fg.b, 255}, {c.bg.r, c.bg.g, c.bg.b, 255}},
-                {x1, y1, u1, v1, {c.fg.r, c.fg.g, c.fg.b, 255}, {c.bg.r, c.bg.g, c.bg.b, 255}},
-                {x0, y1, u0, v1, {c.fg.r, c.fg.g, c.fg.b, 255}, {c.bg.r, c.bg.g, c.bg.b, 255}},
+                {x0, y0, u0, v0, {c.fg.r, c.fg.g, c.fg.b, 255}, {c.bg.r, c.bg.g, c.bg.b, c.bgAlpha}},
+                {x1, y0, u1, v0, {c.fg.r, c.fg.g, c.fg.b, 255}, {c.bg.r, c.bg.g, c.bg.b, c.bgAlpha}},
+                {x1, y1, u1, v1, {c.fg.r, c.fg.g, c.fg.b, 255}, {c.bg.r, c.bg.g, c.bg.b, c.bgAlpha}},
+                {x0, y1, u0, v1, {c.fg.r, c.fg.g, c.fg.b, 255}, {c.bg.r, c.bg.g, c.bg.b, c.bgAlpha}},
             };
 
             for (int i : {0, 1, 2, 0, 2, 3})
@@ -533,23 +674,24 @@ void drawFrame(App& app) {
         }
     }
 
-    glUseProgram(app.program);
-    glUniform2f(app.sizeLocation, static_cast<float>(cells.cols * GLYPH_W),
-                static_cast<float>(cells.rows * GLYPH_H));
-    glBindTexture(GL_TEXTURE_2D, app.texture);
-    glBindBuffer(GL_ARRAY_BUFFER, app.buffer);
-    glBufferData(GL_ARRAY_BUFFER, app.vertices.size() * sizeof(Vertex),
-                 app.vertices.data(), GL_STREAM_DRAW);
+    if (!app.vertices.empty()) {
+        glUseProgram(app.program);
+        glUniform2f(app.sizeLocation, static_cast<float>(cells.cols * GLYPH_W),
+                    static_cast<float>(cells.rows * GLYPH_H));
+        glBindTexture(GL_TEXTURE_2D, app.texture);
+        glBindBuffer(GL_ARRAY_BUFFER, app.buffer);
+        glBufferData(GL_ARRAY_BUFFER, app.vertices.size() * sizeof(Vertex),
+                     app.vertices.data(), GL_STREAM_DRAW);
 
-    for (GLuint i = 0; i < 4; ++i)
-        glEnableVertexAttribArray(i);
+        for (GLuint i = 0; i < 4; ++i)
+            glEnableVertexAttribArray(i);
 
-    auto offset = [](size_t n) { return reinterpret_cast<const void*>(n); };
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), offset(offsetof(Vertex, x)));
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), offset(offsetof(Vertex, u)));
-    glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Vertex), offset(offsetof(Vertex, fg)));
-    glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Vertex), offset(offsetof(Vertex, bg)));
-    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(app.vertices.size()));
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), offset(offsetof(Vertex, x)));
+        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), offset(offsetof(Vertex, u)));
+        glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Vertex), offset(offsetof(Vertex, fg)));
+        glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Vertex), offset(offsetof(Vertex, bg)));
+        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(app.vertices.size()));
+    }
 
     eglSwapBuffers(app.display, app.surface);
 }
@@ -577,6 +719,9 @@ void android_main(android_app* android) {
     EngineConfig config;
     config.samples = 2;
     config.sampleRate = AUDIO_RATE;
+    config.detail = 3;               // el movil aguanta mas definicion que la base
+    config.maxPixels = 400000;       // tope de pixeles por cuadro (el rasterizador va en CPU)
+    config.graphicsScale = 6.0f;     // modo graficos: unos 640x360 con el detalle base
     config.labels.move = "PALANCA IZQ";
     config.labels.look = "DEDO DERECHO";
     config.labels.fire = "FUEGO";
@@ -589,10 +734,19 @@ void android_main(android_app* android) {
     std::string error;
     app.engineReady = app.engine.init(files, config, error);
 
-    if (!app.engineReady)
+    if (!app.engineReady) {
         LOGE("%s", error.c_str());
-    else
+    } else {
         startAudio(app, AUDIO_RATE);
+
+        // Detalle y modo guardados de la vez anterior.
+        const char* internal = android->activity->internalDataPath;
+
+        if (internal) {
+            app.settingsPath = std::string(internal) + "/settings.cfg";
+            loadSettings(app.settingsPath, app.engine);
+        }
+    }
 
     auto last = std::chrono::steady_clock::now();
 

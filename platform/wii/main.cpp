@@ -15,6 +15,7 @@
 
 #include "assets/EmbeddedFileSystem.hpp"
 #include "core/Engine.hpp"
+#include "core/Settings.hpp"
 
 using namespace ASCIIEngine;
 
@@ -30,6 +31,11 @@ void* xfb[2] = {nullptr, nullptr};
 int currentXfb = 0;
 GXTexObj atlasTexture;
 int atlasW = 0, atlasH = 0;
+
+// Modo graficos: la imagen del mundo se sube cada cuadro como textura RGB565.
+GXTexObj imageTexture;
+u8* imageData = nullptr;
+int imageW = 0, imageH = 0;
 volatile bool running = true;
 
 void onReset(u32, void*) { running = false; }
@@ -113,12 +119,45 @@ void uploadAtlas(const FontLibrary& fonts) {
     GX_LoadTexObj(&atlasTexture, GX_TEXMAP0);
 }
 
-inline void vertex(f32 x, f32 y, const Pixel& c) {
+inline void vertex(f32 x, f32 y, const Pixel& c, u8 alpha = 255) {
     GX_Position2f32(x, y);
-    GX_Color4u8(c.r, c.g, c.b, 255);
+    GX_Color4u8(c.r, c.g, c.b, alpha);
 }
 
-void present(const CellBuffer& cells) {
+// RGB565 en bloques de 4x4 (el formato de textura de GX). El ancho y el alto del
+// framebuffer del motor son multiplos de 4 en modo graficos.
+void uploadImage(const Framebuffer& fb) {
+    if (!imageData || fb.width != imageW || fb.height != imageH) {
+        if (imageData)
+            free(imageData);
+
+        imageW = fb.width;
+        imageH = fb.height;
+        imageData = static_cast<u8*>(memalign(32, static_cast<size_t>(imageW) * imageH * 2));
+    }
+
+    u16* dst = reinterpret_cast<u16*>(imageData);
+
+    for (int ty = 0; ty < imageH; ty += 4)
+        for (int tx = 0; tx < imageW; tx += 4)
+            for (int y = 0; y < 4; ++y) {
+                const Pixel* row = &fb.pixels[static_cast<size_t>(ty + y) * imageW + tx];
+
+                for (int x = 0; x < 4; ++x)
+                    *dst++ = static_cast<u16>(((row[x].r >> 3) << 11) | ((row[x].g >> 2) << 5) |
+                                              (row[x].b >> 3));
+            }
+
+    DCFlushRange(imageData, static_cast<u32>(imageW) * imageH * 2);
+    GX_InitTexObj(&imageTexture, imageData, static_cast<u16>(imageW), static_cast<u16>(imageH),
+                  GX_TF_RGB565, GX_CLAMP, GX_CLAMP, GX_FALSE);
+    GX_InitTexObjFilterMode(&imageTexture, GX_LINEAR, GX_LINEAR);
+    GX_InvalidateTexAll();
+    GX_LoadTexObj(&imageTexture, GX_TEXMAP1);
+}
+
+// `image` es nulo en modo caracteres; en modo graficos las celdas son solo el HUD encima.
+void present(const CellBuffer& cells, const Framebuffer* image) {
     const f32 width = static_cast<f32>(cells.cols * GLYPH_W);
     const f32 height = static_cast<f32>(cells.rows * GLYPH_H);
 
@@ -128,29 +167,70 @@ void present(const CellBuffer& cells) {
             -width * 0.03f, width * 1.03f, 0.0f, 1.0f);
     GX_LoadProjectionMtx(projection, GX_ORTHOGRAPHIC);
 
-    // --- Pasada 1: fondos de color ---
+    // --- Pasada 0 (modo graficos): la imagen del mundo a pantalla completa ---
+    if (image) {
+        uploadImage(*image);
+        GX_ClearVtxDesc();
+        GX_SetVtxDesc(GX_VA_POS, GX_DIRECT);
+        GX_SetVtxDesc(GX_VA_TEX0, GX_DIRECT);
+        GX_SetNumTexGens(1);
+        GX_SetTexCoordGen(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY);
+        GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP1, GX_COLORNULL);
+        GX_SetTevOp(GX_TEVSTAGE0, GX_REPLACE);
+        GX_SetBlendMode(GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO, GX_LO_CLEAR);
+
+        GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
+        GX_Position2f32(0, 0);
+        GX_TexCoord2f32(0, 0);
+        GX_Position2f32(width, 0);
+        GX_TexCoord2f32(1, 0);
+        GX_Position2f32(width, height);
+        GX_TexCoord2f32(1, 1);
+        GX_Position2f32(0, height);
+        GX_TexCoord2f32(0, 1);
+        GX_End();
+    }
+
+    // --- Pasada 1: fondos de color (sobre la imagen solo los que tienen opacidad) ---
+    u32 backgrounds = 0;
+
+    for (const Cell& c : cells.cells)
+        if (!image || c.bgAlpha > 0)
+            ++backgrounds;
+
     GX_ClearVtxDesc();
     GX_SetVtxDesc(GX_VA_POS, GX_DIRECT);
     GX_SetVtxDesc(GX_VA_CLR0, GX_DIRECT);
     GX_SetNumTexGens(0);
     GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLOR0A0);
     GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
-    GX_SetBlendMode(GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO, GX_LO_CLEAR);
 
-    GX_Begin(GX_QUADS, GX_VTXFMT0, static_cast<u16>(cells.cells.size() * 4));
+    if (image)
+        GX_SetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
+    else
+        GX_SetBlendMode(GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO, GX_LO_CLEAR);
 
-    for (int y = 0; y < cells.rows; ++y) {
-        for (int x = 0; x < cells.cols; ++x) {
-            const Cell& c = cells.cells[y * cells.cols + x];
-            f32 x0 = x * GLYPH_W, y0 = y * GLYPH_H;
-            vertex(x0, y0, c.bg);
-            vertex(x0 + GLYPH_W, y0, c.bg);
-            vertex(x0 + GLYPH_W, y0 + GLYPH_H, c.bg);
-            vertex(x0, y0 + GLYPH_H, c.bg);
+    if (backgrounds > 0) {
+        GX_Begin(GX_QUADS, GX_VTXFMT0, static_cast<u16>(backgrounds * 4));
+
+        for (int y = 0; y < cells.rows; ++y) {
+            for (int x = 0; x < cells.cols; ++x) {
+                const Cell& c = cells.cells[y * cells.cols + x];
+
+                if (image && c.bgAlpha == 0)
+                    continue;
+
+                const u8 a = image ? c.bgAlpha : 255;
+                f32 x0 = x * GLYPH_W, y0 = y * GLYPH_H;
+                vertex(x0, y0, c.bg, a);
+                vertex(x0 + GLYPH_W, y0, c.bg, a);
+                vertex(x0 + GLYPH_W, y0 + GLYPH_H, c.bg, a);
+                vertex(x0, y0 + GLYPH_H, c.bg, a);
+            }
         }
-    }
 
-    GX_End();
+        GX_End();
+    }
 
     // --- Pasada 2: caracteres ---
     u32 visible = 0;
@@ -311,7 +391,14 @@ ControlLabels labelsFor(PadMode mode) {
     return l;
 }
 
-PadMode readInput(InputState& in, float dt) {
+// Ajustes de imagen pedidos este cuadro.
+struct MenuInput {
+    int detailStep = 0;        // -1 / +1
+    bool detailCycle = false;  // sube y, al llegar al maximo, vuelve al minimo
+    bool toggleView = false;   // caracteres <-> graficos
+};
+
+PadMode readInput(InputState& in, float dt, MenuInput* menu = nullptr) {
     in = InputState{};
     PadMode mode = MODE_GAMECUBE;
     const float turnSpeed = 3.0f * dt;
@@ -336,9 +423,19 @@ PadMode readInput(InputState& in, float dt) {
     if (pad & PAD_BUTTON_START)
         running = false;
 
+    // Cruceta del GameCube: izquierda/derecha = detalle, arriba = caracteres/graficos.
+    if (menu) {
+        const u16 down = PAD_ButtonsDown(0);
+
+        if (down & PAD_BUTTON_LEFT) menu->detailStep -= 1;
+        if (down & PAD_BUTTON_RIGHT) menu->detailStep += 1;
+        if (down & PAD_BUTTON_UP) menu->toggleView = true;
+    }
+
     // --- Wiimote ---
     WPAD_ScanPads();
     u32 held = WPAD_ButtonsHeld(WPAD_CHAN_0);
+    u32 pressed = WPAD_ButtonsDown(WPAD_CHAN_0);
     WPADData* data = WPAD_Data(WPAD_CHAN_0);
 
     if (!data || data->err != WPAD_ERR_NONE)
@@ -362,6 +459,12 @@ PadMode readInput(InputState& in, float dt) {
 
         if (held & WPAD_CLASSIC_BUTTON_HOME)
             running = false;
+
+        if (menu) {
+            if (pressed & WPAD_CLASSIC_BUTTON_LEFT) menu->detailStep -= 1;
+            if (pressed & WPAD_CLASSIC_BUTTON_RIGHT) menu->detailStep += 1;
+            if (pressed & WPAD_CLASSIC_BUTTON_UP) menu->toggleView = true;
+        }
     } else {
         mode = data->exp.type == WPAD_EXP_NUNCHUK ? MODE_NUNCHUK : MODE_WIIMOTE;
 
@@ -372,6 +475,12 @@ PadMode readInput(InputState& in, float dt) {
             in.moveY += axis(js.pos.y, js.min.y, js.center.y, js.max.y);
             in.dash |= (held & WPAD_NUNCHUK_BUTTON_Z) != 0;
             in.slide |= (held & WPAD_NUNCHUK_BUTTON_C) != 0;
+
+            // Con Nunchuk los botones 1 y 2 estan libres: 1 = detalle, 2 = caracteres/graficos.
+            if (menu) {
+                if (pressed & WPAD_BUTTON_1) menu->detailCycle = true;
+                if (pressed & WPAD_BUTTON_2) menu->toggleView = true;
+            }
         } else {
             // Solo Wiimote: la cruceta mueve.
             if (held & WPAD_BUTTON_UP) in.moveY += 1.0f;
@@ -448,6 +557,9 @@ int main(int, char**) {
     config.cols = wide ? 96 : 80;
     config.rows = 40;
     config.samples = 1;
+    config.maxCells = 9600;          // GX: 65535 vertices por lote (4 por celda) y CPU justa
+    config.maxPixels = 70000;        // tope de pixeles que el rasterizador hace por cuadro
+    config.graphicsScale = 3.0f;     // modo graficos: 288x180 con el detalle base
     config.aspect = wide ? 16.0f / 9.0f : 4.0f / 3.0f;
     config.sampleRate = AUDIO_RATE;
 
@@ -458,6 +570,13 @@ int main(int, char**) {
         showError(error);
         return 1;
     }
+
+    // Detalle y modo guardados (SD primero, luego USB).
+    const std::string sdSettings = "sd:/apps/asciiengine/settings.cfg";
+    const std::string usbSettings = "usb:/apps/asciiengine/settings.cfg";
+
+    if (!loadSettings(sdSettings, engine))
+        loadSettings(usbSettings, engine);
 
     initGX();
     uploadAtlas(engine.fonts());
@@ -476,7 +595,19 @@ int main(int, char**) {
             dt = 0.05f;
 
         InputState input;
-        PadMode mode = readInput(input, dt);
+        MenuInput menu;
+        PadMode mode = readInput(input, dt, &menu);
+
+        if (menu.detailCycle)
+            engine.setDetail((engine.detail() + 1) % engine.detailCount());
+        else if (menu.detailStep != 0)
+            engine.setDetail(engine.detail() + (menu.detailStep > 0 ? 1 : -1));
+
+        if (menu.toggleView)
+            engine.setMode(engine.graphics() ? RenderMode::Characters : RenderMode::Graphics);
+
+        if (engine.settingsChanged() && !saveSettings(sdSettings, engine))
+            saveSettings(usbSettings, engine);
 
         if (mode != shownMode) {
             shownMode = mode;
@@ -486,7 +617,8 @@ int main(int, char**) {
         audioPump(engine.audio);
         engine.update(input, dt);
         audioPump(engine.audio);
-        present(engine.render());
+        const CellBuffer& frame = engine.render();
+        present(frame, engine.graphics() ? &engine.image() : nullptr);
         audioPump(engine.audio);
     }
 

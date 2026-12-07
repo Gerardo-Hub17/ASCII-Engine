@@ -73,11 +73,28 @@ Wii: copia la carpeta `apps/` del artefacto a la SD.
 | Cambiar arma | + | X / Y | ARMA | Q |
 | Recargar | - | A / X | RECARGA | R |
 | Omitir tutorial | + y - a la vez | + y - a la vez / Z | OMITIR | P |
+| Detalle - / + | 1 (cicla, solo con Nunchuk) | cruceta izq. / der. | DET - / DET + (arriba a la derecha) | [ / ] |
+| Caracteres <-> graficos | 2 (solo con Nunchuk) | cruceta arriba | LETRAS / GRAFICOS (arriba a la derecha) | G |
 | Salir | HOME | HOME / START | atras | X |
 
 El primer mapa es el **tutorial**: te enseña cada control mientras lo usas (el control
 se resalta y la barra avanza al hacerlo), luego las armas y los enemigos. Al terminar
 empiezan las oleadas. En terminal, `--tutorial 0` lo salta.
+
+Imagen (detalle y modo grafico):
+
+- **Detalle** (6 niveles): mas celdas = caracteres mas pequenos y mas definicion. El nivel 3 de 6
+  es la cuadricula base. En el modo grafico sube los pixeles de la imagen. Cada dispositivo tiene
+  su tope (Wii: pocas celdas y pixeles; Android: hasta unos 400 mil pixeles por cuadro), asi que
+  en la Wii hay menos niveles disponibles. Si el juego va lento, baja un nivel.
+- **Modo grafico**: quita los caracteres y muestra el render normal en pixeles; el HUD y el
+  tutorial siguen siendo texto encima. En la terminal cada celda son dos pixeles (medio bloque).
+  En terminal el tamano de las celdas lo fija tu terminal, asi que alli el detalle solo afina el muestreo.
+- Los dos ajustes se recuerdan: Android (almacenamiento interno `settings.cfg`), Wii
+  (`sd:/apps/asciiengine/settings.cfg` o `usb:/...`), terminal (`~/.asciiengine.cfg`).
+  Opciones de terminal: `--detail 0..5` y `--view characters|graphics`.
+- En la Wii con solo Wiimote (sin Nunchuk ni Classic) los botones 1 y 2 son dash y deslizar, asi que
+  los ajustes de imagen no estan disponibles; usa un mando GameCube, Classic o el Nunchuk.
 
 Animacion y efectos: balanceo y paso al caminar, inclinacion al esquivar, FOV al correr,
 retroceso y fogonazo al disparar, recarga animada, cambio de arma con bajada/subida,

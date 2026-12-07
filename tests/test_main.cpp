@@ -8,6 +8,7 @@
 
 #include "Game.hpp"
 #include "Navigation.hpp"
+#include "core/Settings.hpp"
 #include "audio/Audio.hpp"
 #include "assets/Animation.hpp"
 #include "assets/Tutorial.hpp"
@@ -583,7 +584,197 @@ int main(int argc, char** argv) {
             engine.render();
     }
 
+    // ---------------- Detalle y modo grafico ----------------
+    {
+        auto makeEngine = [&](Engine& e, EngineConfig c) {
+            c.cols = 80;
+            c.rows = 40;
+            c.tutorial = false;
+            std::string err;
+            CHECK(e.init(files, c, err));
+        };
+
+        // Mas detalle = mas celdas (el nivel 2 es la cuadricula base).
+        {
+            Engine e;
+            EngineConfig c;
+            c.samples = 2;
+            makeEngine(e, c);
+            CHECK(e.detail() == 2);
+            CHECK(e.mode() == RenderMode::Characters);
+            CHECK(e.detailCount() == Engine::DETAIL_LEVELS);
+            CHECK(e.cells().cols == 80 && e.cells().rows == 40);
+
+            int last = 0;
+            for (int level = 0; level < e.detailCount(); ++level) {
+                e.setDetail(level);
+                CHECK(e.detail() == level);
+                CHECK(e.cells().cols > last);
+                last = e.cells().cols;
+                const CellBuffer& cb = e.render();
+                int visible = 0;
+                for (const Cell& cell : cb.cells) visible += cell.glyph != 0;
+                CHECK(visible > cb.cols * cb.rows / 10);
+                CHECK(e.image().width % (cb.cols * 2) == 0);
+            }
+
+            // Subir demasiado se queda en el ultimo nivel.
+            e.setDetail(99);
+            CHECK(e.detail() == e.detailCount() - 1);
+            e.setDetail(-5);
+            CHECK(e.detail() == 0);
+            CHECK(e.settingsChanged());
+            CHECK(!e.settingsChanged());
+
+            // El aviso aparece en pantalla.
+            e.setDetail(3);
+            const CellBuffer& cb = e.render();
+            int onRow = 0;
+            for (int x = 0; x < cb.cols; ++x)
+                onRow += cb.cells[(cb.rows - 4) * cb.cols + x].glyph != 0;
+            CHECK(onRow > 8);
+
+            // Cambiar el tamano conserva el detalle elegido.
+            e.setDetail(4);
+            e.resize(100, 50, 16.0f / 9.0f);
+            CHECK(e.detail() == 4);
+            CHECK(e.cells().cols > 100);
+        }
+
+        // Limites de la Wii: pocas celdas y pocos pixeles, nunca se pasan.
+        {
+            Engine e;
+            EngineConfig c;
+            c.samples = 1;
+            c.maxCells = 9600;
+            c.maxPixels = 70000;
+            c.graphicsScale = 3.0f;
+            makeEngine(e, c);
+            c.cols = 96;
+            e.resize(96, 40, 16.0f / 9.0f);
+
+            for (RenderMode m : {RenderMode::Characters, RenderMode::Graphics}) {
+                e.setMode(m);
+                CHECK(e.detailCount() >= 3);
+
+                for (int level = 0; level < e.detailCount(); ++level) {
+                    e.setDetail(level);
+                    CHECK(e.cells().cols * e.cells().rows <= 9600);
+                    CHECK(e.image().width * e.image().height <= 70000 + 2000);
+                    e.render();
+                }
+            }
+
+            std::printf("limites tipo Wii: caracteres/graficos siguen dentro del presupuesto\n");
+        }
+
+        // Cuadricula fija (terminal): las celdas no cambian, el detalle afina el muestreo.
+        {
+            Engine e;
+            EngineConfig c;
+            c.scalableGrid = false;
+            makeEngine(e, c);
+            e.setDetail(0);
+            const int w0 = e.image().width;
+            e.setDetail(5);
+            CHECK(e.cells().cols == 80 && e.cells().rows == 40);
+            CHECK(e.image().width > w0 * 2);
+        }
+
+        // Modo grafico: imagen en pixeles y celdas transparentes solo con el HUD.
+        {
+            Engine e;
+            EngineConfig c;
+            c.samples = 2;
+            c.mode = RenderMode::Graphics;
+            makeEngine(e, c);
+            CHECK(e.graphics());
+            CHECK(e.image().width >= 300 && e.image().height >= 200);
+
+            // Aspecto de la imagen igual al de la cuadricula (celda de 8x12).
+            const float shape = static_cast<float>(e.image().width) / e.image().height;
+            const float grid = (80.0f * 8) / (40.0f * 12);
+            CHECK(std::fabs(shape - grid) < 0.06f);
+
+            InputState idle;
+            for (int i = 0; i < 30; ++i)
+                e.update(idle, 1.0f / 60.0f);
+
+            const CellBuffer& cb = e.render();
+            int clear = 0, glyphs = 0;
+            for (const Cell& cell : cb.cells) {
+                clear += cell.bgAlpha == 0;
+                glyphs += cell.glyph != 0;
+            }
+
+            CHECK(clear > cb.cols * cb.rows / 2);   // casi todo deja ver la imagen
+            CHECK(glyphs > 5);                       // pero el HUD sigue ahi
+
+            // La imagen tiene color y variedad (cielo, suelo, paredes), no un bloque liso.
+            const Framebuffer& img = e.image();
+            long long sum = 0, sumSq = 0;
+            for (const Pixel& p : img.pixels) {
+                int v = p.r + p.g + p.b;
+                sum += v;
+                sumSq += static_cast<long long>(v) * v;
+            }
+            const double n = static_cast<double>(img.pixels.size());
+            const double variance = sumSq / n - (sum / n) * (sum / n);
+            CHECK(variance > 400.0);
+
+            // Captura: imagen + HUD (el tamano sale de la cuadricula base).
+            int w = 0, h = 0;
+            std::vector<uint8_t> rgb = e.toRGB(w, h);
+            CHECK(w == 80 * 8 && h == 40 * 12);
+            CHECK(rgb.size() == static_cast<size_t>(w) * h * 3);
+
+            // Volver a caracteres: celdas opacas otra vez.
+            e.setMode(RenderMode::Characters);
+            const CellBuffer& back = e.render();
+            int opaque = 0;
+            for (const Cell& cell : back.cells) opaque += cell.bgAlpha == 255;
+            CHECK(opaque == back.cols * back.rows);
+            CHECK(!back.overlay);
+        }
+
+        // Los ajustes se guardan y se recuperan (y un archivo ausente no rompe nada).
+        {
+            const std::string path = "ascii_settings_test.cfg";
+            Engine a, b;
+            EngineConfig c;
+            c.samples = 2;
+            makeEngine(a, c);
+            makeEngine(b, c);
+            CHECK(!loadSettings("no_existe_este_archivo.cfg", b));
+
+            a.setMode(RenderMode::Graphics);
+            a.setDetail(3);
+            CHECK(saveSettings(path, a));
+            CHECK(loadSettings(path, b));
+            CHECK(b.graphics());
+            CHECK(b.detail() == 3);
+            CHECK(!b.settingsChanged());   // lo cargado no cuenta como cambio
+
+            // Un valor fuera de rango se recorta, no rompe.
+            std::FILE* f = std::fopen(path.c_str(), "wb");
+            std::fputs("detail=99\nmode=characters\n", f);
+            std::fclose(f);
+            CHECK(loadSettings(path, b));
+            CHECK(!b.graphics());
+            CHECK(b.detail() == b.detailCount() - 1);
+            std::remove(path.c_str());
+        }
+
+    }
+
     // Tamanos extremos.
+    engine.resize(1, 1, 0);
+    engine.render();
+    engine.resize(1000, 1000, 2.0f);
+    engine.render();
+    engine.setMode(RenderMode::Graphics);
+    engine.setDetail(5);
+    engine.render();
     engine.resize(1, 1, 0);
     engine.render();
     engine.resize(1000, 1000, 2.0f);

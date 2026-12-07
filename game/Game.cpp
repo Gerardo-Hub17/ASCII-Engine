@@ -1910,6 +1910,8 @@ void Game::renderHud(CellBuffer& cells, const FontLibrary& fonts) const {
                 c.bg.r = static_cast<uint8_t>(c.bg.r + (200 - c.bg.r) * k);
                 c.bg.g = static_cast<uint8_t>(c.bg.g * (1 - k));
                 c.bg.b = static_cast<uint8_t>(c.bg.b * (1 - k));
+                // Sobre una imagen (modo graficos) el tinte se ve por su opacidad.
+                c.bgAlpha = std::max<uint8_t>(c.bgAlpha, static_cast<uint8_t>(k * 200.0f));
             }
         }
     }
