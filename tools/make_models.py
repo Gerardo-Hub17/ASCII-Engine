@@ -428,23 +428,62 @@ def common_weapon_clips(a, idle_dur, walk_dur, hammer=None, heavy=1.0):
 
 
 def revolver(out):
+    """Revolver pesado: canon octogonal con costilla y mira de laton, tambor de ocho
+    caras con anillos, marco con placas grabadas, gatillo, guardamonte y empunadura."""
     r = Obj()
-    r.box('barrel', 'gun_metal', -0.03, 0.0, -0.52, 0.03, 0.07, -0.115)
-    r.box('barrel', 'gun_dark', -0.012, 0.07, -0.5, 0.012, 0.105, -0.46)
-    r.box('body', 'gun_metal', -0.035, 0.05, -0.14, 0.035, 0.075, 0.07)
-    r.box('body', 'gun_dark', -0.035, -0.055, -0.10, 0.035, -0.015, 0.07)
-    r.box('body', 'gun_dark', -0.045, -0.055, 0.04, 0.045, 0.075, 0.075)
-    r.box('body', 'gun_wood', -0.035, -0.26, 0.07, 0.035, -0.04, 0.17)
-    r.box('cylinder', 'gun_dark', -0.052, -0.018, -0.115, 0.052, 0.052, 0.035)
-    r.box('cylinder', 'gun_glow', -0.056, 0.012, -0.08, 0.056, 0.026, -0.03)
-    r.box('hammer', 'gun_metal', -0.012, 0.075, 0.05, 0.012, 0.115, 0.085)
+    by = 0.05   # altura del eje del canon
+
+    # --- canon (parte 'barrel') ---
+    r.tube('barrel', 'gun_metal', [(0, by, -0.115, 0.031), (0, by, -0.30, 0.028), (0, by, -0.50, 0.026)], 8)
+    r.tube('barrel', 'gun_dark', [(0, by, -0.50, 0.034), (0, by, -0.538, 0.034)], 8)       # boca
+    r.tube('barrel', 'gun_brass', [(0, by, -0.30, 0.0305), (0, by, -0.318, 0.0305)], 8)    # anillo de laton
+    r.box('barrel', 'gun_metal', -0.011, by + 0.024, -0.50, 0.011, by + 0.040, -0.115)      # costilla superior
+    r.box('barrel', 'gun_brass', -0.005, by + 0.040, -0.525, 0.005, by + 0.062, -0.505)     # mira delantera
+    r.tube('barrel', 'gun_dark', [(0, by - 0.05, -0.115, 0.013), (0, by - 0.05, -0.44, 0.013)], 6)  # varilla extractora
+    r.ellipsoid('barrel', 'gun_dark', (0, by - 0.05, -0.446), (0.017, 0.017, 0.012), 6, 2)
+    r.box('barrel', 'gun_dark', -0.02, by - 0.064, -0.30, 0.02, by - 0.026, -0.12)           # soporte inferior
+    r.box('barrel', 'gun_glow', -0.0275, by - 0.004, -0.46, 0.0275, by + 0.004, -0.34)       # vena luminosa
+
+    # --- marco (parte 'body') ---
+    r.box('body', 'gun_metal', -0.032, 0.027, -0.12, 0.032, 0.083, 0.07)                     # arco superior
+    r.box('body', 'gun_dark', -0.014, 0.083, -0.10, 0.014, 0.095, 0.045)                     # cresta del marco
+    r.box('body', 'gun_dark', -0.03, -0.06, -0.09, 0.03, -0.005, 0.075)                      # parte baja
+    r.box('body', 'gun_metal', -0.042, -0.05, 0.035, 0.042, 0.085, 0.078)                    # escudo trasero
+    r.box('body', 'gun_dark', -0.011, 0.095, 0.055, 0.011, 0.108, 0.078)                     # alza trasera
+    for sx in (-1, 1):
+        r.box('body', 'gun_brass', sx * 0.0325 - 0.0015, 0.043, -0.108, sx * 0.0325 + 0.0015, 0.058, 0.03)   # grabado
+        r.box('body', 'gun_glow', sx * 0.043 - 0.0015, 0.0, 0.05, sx * 0.043 + 0.0015, 0.05, 0.062)       # ranura
+        r.box('body', 'gun_dark', sx * 0.0335 - 0.0015, -0.04, -0.07, sx * 0.0335 + 0.0015, -0.015, 0.0)   # tornillo/placa
+    r.tube('body', 'gun_metal', [(0, -0.012, -0.075, 0.0065), (0, -0.07, -0.07, 0.0065),
+                                  (0, -0.088, -0.015, 0.0065), (0, -0.062, 0.062, 0.0065)], 4)   # guardamonte
+    r.box('body', 'gun_dark', -0.005, -0.062, -0.026, 0.005, -0.012, -0.012)                 # gatillo
+    # empunadura de madera con paneles y culata de laton
+    r.tube('body', 'gun_wood', [(0, -0.03, 0.065, 0.03), (0, -0.15, 0.10, 0.036), (0, -0.27, 0.15, 0.040)], 6)
+    for sx in (-1, 1):
+        r.ellipsoid('body', 'gun_grip', (sx * 0.031, -0.15, 0.105), (0.012, 0.085, 0.042), 5, 3)
+    r.ellipsoid('body', 'gun_brass', (0, -0.277, 0.155), (0.046, 0.014, 0.05), 6, 2)
+
+    # --- tambor (parte 'cylinder'): ocho caras, anillos de laton y camaras ---
+    cy = 0.017
+    r.tube('cylinder', 'gun_metal', [(0, cy, -0.118, 0.052), (0, cy, 0.036, 0.052)], 8)
+    r.tube('cylinder', 'gun_brass', [(0, cy, -0.118, 0.0535), (0, cy, -0.104, 0.0535)], 8)
+    r.tube('cylinder', 'gun_brass', [(0, cy, 0.022, 0.0535), (0, cy, 0.036, 0.0535)], 8)
+    r.tube('cylinder', 'gun_glow', [(0, cy, -0.054, 0.0535), (0, cy, -0.040, 0.0535)], 8)
+    for k in range(6):
+        a = math.radians(60 * k)
+        r.ellipsoid('cylinder', 'gun_dark', (0.031 * math.sin(a), cy + 0.031 * math.cos(a), -0.119),
+                    (0.0135, 0.0135, 0.006), 5, 2)
+
+    # --- martillo (parte 'hammer'): curvo, con cresta para el pulgar ---
+    r.tube('hammer', 'gun_metal', [(0, 0.075, 0.068, 0.011), (0, 0.10, 0.072, 0.012), (0, 0.122, 0.092, 0.013)], 4)
+    r.box('hammer', 'gun_dark', -0.014, 0.114, 0.085, 0.014, 0.13, 0.12)
     r.save(os.path.join(out, 'revolver.obj'), 'Revolver en primera persona (canon hacia -Z) con partes')
 
     a = Anim('Revolver')
-    a.muzzle(0, 0.035, -0.53)
-    a.part('barrel', 0, 0.035, -0.3)
+    a.muzzle(0, by, -0.545)
+    a.part('barrel', 0, by, -0.3)
     a.part('body', 0, 0, 0)
-    a.part('cylinder', 0, 0.017, -0.04)
+    a.part('cylinder', 0, cy, -0.04)
     a.part('hammer', 0, 0.075, 0.07)
     common_weapon_clips(a, 3.0, 0.62, hammer=34)
 
@@ -490,18 +529,47 @@ def revolver(out):
 
 
 def shotgun(out):
+    """Escopeta de dos canones paralelos: bandas, costilla, mira de laton, caja grabada
+    con palanca, guardamonte con dos gatillos y culata de madera con tapa de laton."""
     s = Obj()
-    for sx in (-0.042, 0.042):
-        s.box('barrels', 'gun_metal', sx - 0.038, 0.0, -0.62, sx + 0.038, 0.075, -0.05)
-        s.box('barrels', 'gun_dark', sx - 0.025, 0.015, -0.635, sx + 0.025, 0.06, -0.62)
-    s.box('forend', 'gun_wood', -0.075, -0.075, -0.4, 0.075, 0.0, -0.18)
-    s.box('body', 'gun_dark', -0.09, -0.07, -0.1, 0.09, 0.08, 0.1)
-    s.box('body', 'gun_wood', -0.05, -0.2, 0.1, 0.05, 0.0, 0.3)
-    s.box('body', 'gun_glow', -0.093, 0.0, -0.06, 0.093, 0.03, 0.06)
+    by = 0.04
+
+    # --- canones (parte 'barrels') ---
+    for sx in (-0.038, 0.038):
+        s.tube('barrels', 'gun_metal', [(sx, by, -0.08, 0.036), (sx, by, -0.35, 0.034), (sx, by, -0.62, 0.032)], 8)
+        s.tube('barrels', 'gun_dark', [(sx, by, -0.62, 0.039), (sx, by, -0.66, 0.039)], 8)    # boca
+        s.ellipsoid('barrels', 'gun_dark', (sx, by, -0.665), (0.026, 0.026, 0.006), 6, 2)       # hueco
+    s.box('barrels', 'gun_brass', -0.014, by + 0.03, -0.62, 0.014, by + 0.052, -0.09)            # costilla entre canones
+    s.ellipsoid('barrels', 'gun_brass', (0, by + 0.062, -0.60), (0.012, 0.012, 0.014), 5, 2)     # mira de laton
+    for z in (-0.52, -0.30):
+        s.box('barrels', 'gun_dark', -0.088, by - 0.046, z - 0.018, 0.088, by + 0.046, z + 0.018)  # bandas
+        s.box('barrels', 'gun_brass', -0.09, by - 0.006, z - 0.020, 0.09, by + 0.006, z + 0.020)
+    s.box('barrels', 'gun_glow', -0.08, by - 0.002, -0.46, 0.08, by + 0.002, -0.40)               # vena luminosa
+
+    # --- guardamano de madera (parte 'forend', hija de los canones) ---
+    s.ellipsoid('forend', 'gun_wood', (0, -0.035, -0.30), (0.082, 0.05, 0.135), 7, 3)
+    s.box('forend', 'gun_dark', -0.05, -0.066, -0.44, 0.05, -0.04, -0.405)
+    s.box('forend', 'gun_brass', -0.052, -0.045, -0.20, 0.052, -0.035, -0.19)
+
+    # --- caja y culata (parte 'body') ---
+    s.ellipsoid('body', 'gun_dark', (0, 0.0, 0.0), (0.105, 0.088, 0.125), 8, 4)
+    for sx in (-1, 1):
+        s.box('body', 'gun_metal', sx * 0.098 - 0.006, -0.05, -0.085, sx * 0.098 + 0.006, 0.055, 0.075)  # placa lateral
+        s.box('body', 'gun_brass', sx * 0.1 - 0.002, 0.0, -0.07, sx * 0.1 + 0.002, 0.014, 0.06)          # grabado
+        s.ellipsoid('body', 'gun_glow', (sx * 0.101, -0.02, 0.0), (0.004, 0.016, 0.022), 4, 2)
+    s.box('body', 'gun_brass', -0.012, 0.07, -0.02, 0.012, 0.086, 0.13)                                   # palanca superior
+    s.ellipsoid('body', 'gun_brass', (0, 0.086, 0.13), (0.018, 0.01, 0.02), 5, 2)
+    s.tube('body', 'gun_metal', [(0, -0.07, -0.06, 0.008), (0, -0.14, -0.04, 0.008),
+                                  (0, -0.16, 0.05, 0.008), (0, -0.09, 0.115, 0.008)], 4)                 # guardamonte
+    for z in (-0.002, 0.045):
+        s.box('body', 'gun_dark', -0.006, -0.125, z - 0.006, 0.006, -0.07, z + 0.006)                    # gatillos
+    s.tube('body', 'gun_wood', [(0, -0.01, 0.10, 0.052), (0, -0.07, 0.30, 0.056), (0, -0.17, 0.47, 0.06)], 6)
+    s.box('body', 'gun_brass', -0.052, -0.245, 0.465, 0.052, -0.095, 0.48)                               # tapa de laton
+    s.box('body', 'gun_dark', -0.054, -0.15, 0.2, 0.054, -0.125, 0.225)                                  # tornillo de culata
     s.save(os.path.join(out, 'shotgun.obj'), 'Escopeta en primera persona (canon hacia -Z) con partes')
 
     a = Anim('Escopeta de dos canones')
-    a.muzzle(0, 0.04, -0.64)
+    a.muzzle(0, by, -0.67)
     a.part('body', 0, 0, 0)
     a.part('barrels', 0, 0.0, -0.1)
     a.part('forend', 0, -0.04, -0.3, 'barrels')
@@ -539,6 +607,552 @@ def shotgun(out):
     a.save(os.path.join(out, 'shotgun.aeanim'))
 
 
+def fists(out):
+    """Puños vendados con nudillera de metal. Dos partes (fist_r / fist_l) para golpear
+    con una u otra mano, agarrar, sujetar y lanzar."""
+    f = Obj()
+    for part, ox in (('fist_r', 0.0), ('fist_l', -0.72)):
+        sx = 1 if part == 'fist_r' else -1
+        # Mano cerrada: palma, cuatro dedos doblados al frente y el pulgar encima.
+        f.ellipsoid(part, 'skin', (ox, 0.0, 0.0), (0.075, 0.068, 0.085), 7, 4)
+        for i in range(4):
+            x = ox + (i - 1.5) * 0.034
+            f.ellipsoid(part, 'skin', (x, 0.012 - 0.002 * abs(i - 1.5), -0.078), (0.019, 0.025, 0.026), 5, 3)
+        f.ellipsoid(part, 'skin', (ox - sx * 0.062, 0.016, -0.05), (0.024, 0.024, 0.048), 5, 3)
+        # Nudillera de metal con puas cortas.
+        f.box(part, 'gun_metal', ox - 0.076, 0.018, -0.103, ox + 0.076, 0.042, -0.066)
+        for i in range(4):
+            x = ox + (i - 1.5) * 0.034
+            f.spike(part, 'gun_brass', (x, 0.03, -0.103), (x, 0.03, -0.138), 0.009)
+        # Vendas en la muñeca y antebrazo largo hacia el hombro.
+        f.tube(part, 'wrap', [(ox, 0.0, 0.05, 0.072), (ox, -0.005, 0.12, 0.068)], 8)
+        f.tube(part, 'wrap', [(ox, 0.0, 0.07, 0.075), (ox, 0.0, 0.083, 0.075)], 8)
+        f.tube(part, 'skin', [(ox, -0.005, 0.12, 0.064), (ox + sx * 0.02, -0.06, 0.34, 0.08),
+                              (ox + sx * 0.05, -0.15, 0.62, 0.095)], 7)
+        f.tube(part, 'wrap', [(ox + sx * 0.003, -0.012, 0.16, 0.07), (ox + sx * 0.007, -0.022, 0.22, 0.07)], 8)
+    f.save(os.path.join(out, 'fists.obj'), 'Puños vendados con nudillera (frente hacia -Z)')
+
+    a = Anim('Puños: golpe derecho/izquierdo, agarre, sujetar, lanzar')
+    a.part('fist_r', 0.0, 0.0, 0.3)
+    a.part('fist_l', -0.72, 0.0, 0.3)
+
+    # Posicion de guardia: las manos suben un poco y se cierran hacia el centro.
+    def guard(t, rpz=0.0, lpz=0.0, rpy=0.0, lpy=0.0, rrx=0.0, lrx=0.0):
+        a.key(t, 'fist_r', rrx, 6, 0, 0, rpy, rpz)
+        a.key(t, 'fist_l', lrx, -6, 0, 0, lpy, lpz)
+
+    a.clip('idle', True, 2.4)
+    for t, k in ((0, 0), (1.2, 1), (2.4, 0)):
+        a.key(t, 'root', -0.5 * k, 0, 0.6 * k, 0.002 * k, 0.004 * k, 0)
+        guard(t, rpy=0.006 * k, lpy=-0.006 * k)
+
+    a.clip('walk', True, 0.62)
+    n = 8
+    for i in range(n + 1):
+        t = 0.62 * i / n
+        ph = 2 * math.pi * i / n
+        a.key(t, 'root', 1.2 * math.cos(2 * ph), 0, 2.4 * math.sin(ph),
+              0.011 * math.sin(ph), -0.008 * abs(math.sin(ph)) + 0.004, 0)
+        guard(t, rpy=0.012 * math.sin(ph), lpy=-0.012 * math.sin(ph))
+
+    a.clip('swap_out', False, 0.2)
+    guard(0)
+    a.key(0, 'root')
+    a.key(0.2, 'root', -30, 0, 10, 0, -0.5, 0.1)
+    guard(0.2)
+    a.clip('swap_in', False, 0.32)
+    a.key(0, 'root', -30, 0, 10, 0, -0.5, 0.1)
+    a.key(0.2, 'root', 6, 0, -2, 0, 0.02, 0.0)
+    a.key(0.32, 'root')
+    guard(0); guard(0.32)
+
+    # Golpe derecho: recoge un poco la mano, la lanza hacia el centro y vuelve.
+    a.clip('fire', False, 0.34)
+    a.key(0.0, 'root')
+    a.key(0.04, 'root', 2, 6, 0, 0.02, 0.0, 0.03)
+    a.key(0.09, 'root', -3, -7, 0, -0.03, 0.01, -0.02)
+    a.key(0.2, 'root', -1, -3, 0, -0.01, 0.005, -0.01)
+    a.key(0.34, 'root')
+    a.key(0.00, 'fist_r', 0, 6, 0, 0, 0, 0)
+    a.key(0.04, 'fist_r', 8, 12, 0, 0.05, -0.02, 0.1)
+    a.key(0.09, 'fist_r', -6, 22, 0, -0.29, 0.1, -0.66)
+    a.key(0.16, 'fist_r', -4, 20, 0, -0.27, 0.09, -0.6)
+    a.key(0.34, 'fist_r', 0, 6, 0, 0, 0, 0)
+    guard(0.0); a.key(0.09, 'fist_l', 0, -10, 0, 0.04, 0.02, -0.04)
+    a.key(0.34, 'fist_l', 0, -6, 0, 0, 0, 0)
+
+    # Golpe izquierdo: igual por el otro lado.
+    a.clip('fire2', False, 0.34)
+    a.key(0.0, 'root')
+    a.key(0.04, 'root', 2, -6, 0, -0.02, 0.0, 0.03)
+    a.key(0.09, 'root', -3, 7, 0, 0.03, 0.01, -0.02)
+    a.key(0.2, 'root', -1, 3, 0, 0.01, 0.005, -0.01)
+    a.key(0.34, 'root')
+    a.key(0.00, 'fist_l', 0, -6, 0, 0, 0, 0)
+    a.key(0.04, 'fist_l', 8, -12, 0, -0.05, -0.02, 0.1)
+    a.key(0.09, 'fist_l', -6, -22, 0, 0.33, 0.1, -0.66)
+    a.key(0.16, 'fist_l', -4, -20, 0, 0.31, 0.09, -0.6)
+    a.key(0.34, 'fist_l', 0, -6, 0, 0, 0, 0)
+    a.key(0.00, 'fist_r', 0, 6, 0, 0, 0, 0); a.key(0.09, 'fist_r', 0, 10, 0, -0.04, 0.02, -0.04)
+    a.key(0.34, 'fist_r', 0, 6, 0, 0, 0, 0)
+
+    # Agarre: las dos manos se lanzan al frente y se cierran sobre el enemigo.
+    def clutch(t, shake=0.0):
+        a.key(t, 'fist_r', -10, 30, 6, -0.26 + shake, 0.09, -0.52)
+        a.key(t, 'fist_l', -10, -30, -6, 0.34 - shake, 0.09, -0.52)
+
+    a.clip('grab', False, 0.3)
+    a.key(0.0, 'root'); a.key(0.3, 'root', 0, 0, 0, 0, -0.02, 0.0)
+    guard(0.0)
+    a.key(0.08, 'fist_r', -4, 16, 0, -0.18, 0.1, -0.62); a.key(0.08, 'fist_l', -4, -16, 0, 0.24, 0.1, -0.62)
+    clutch(0.3)
+
+    # Sujetar: temblor mientras forcejea.
+    a.clip('hold', True, 0.5)
+    for t, s_ in ((0.0, 0.0), (0.125, 0.012), (0.25, 0.0), (0.375, -0.012), (0.5, 0.0)):
+        clutch(t, s_)
+        a.key(t, 'root', 0.8 * s_ * 80, 0, 0, 0, 0.004 * (1 if s_ else 0), 0)
+
+    # Lanzar: tira hacia atras y arriba y empuja con todo el cuerpo.
+    a.clip('throw', False, 0.46)
+    a.key(0.0, 'root')
+    a.key(0.12, 'root', 14, 0, 0, 0, 0.03, 0.12)
+    a.key(0.2, 'root', -18, 0, 0, 0, -0.06, -0.2)
+    a.key(0.46, 'root')
+    clutch(0.0)
+    a.key(0.12, 'fist_r', 28, 20, 10, -0.2, 0.34, 0.14); a.key(0.12, 'fist_l', 28, -20, -10, 0.28, 0.34, 0.14)
+    a.key(0.2, 'fist_r', -32, 14, 0, -0.18, -0.04, -0.82); a.key(0.2, 'fist_l', -32, -14, 0, 0.24, -0.04, -0.82)
+    guard(0.46)
+    a.save(os.path.join(out, 'fists.aeanim'))
+
+
+def dummy(out):
+    """Muñeco de trapo: saco de arpillera cosido con parches, relleno de paja que
+    asoma por cuello, muñecas y tobillos, ojos de boton y la boca cosida."""
+    d = Obj()
+
+    # Tronco: saco abultado con costura central, parches y soga en el cuello.
+    d.ellipsoid('torso', 'cloth', (0, 1.14, 0), (0.34, 0.40, 0.23), 8, 4)
+    d.ellipsoid('torso', 'cloth_dark', (0, 0.92, 0.01), (0.30, 0.20, 0.21), 7, 3)
+    d.box('torso', 'stitch', -0.012, 0.86, -0.236, 0.012, 1.48, -0.205)
+    for y in (0.9, 1.0, 1.1, 1.2, 1.3, 1.4):
+        d.box('torso', 'stitch', -0.07, y - 0.008, -0.232, 0.07, y + 0.008, -0.205)
+    d.box('torso', 'patch_red', 0.08, 1.14, -0.246, 0.30, 1.36, -0.20)
+    d.box('torso', 'patch_blue', -0.30, 0.86, -0.236, -0.1, 1.04, -0.19)
+    d.box('torso', 'patch_blue', -0.20, 1.12, 0.185, 0.04, 1.34, 0.235)
+    d.tube('torso', 'rope', [(0, 1.50, 0, 0.14), (0, 1.56, 0, 0.14)], 8)
+    d.horn('torso', 'straw', (0.05, 1.52, 0.02), (0.14, 1.72, 0.1), (0.04, 0.0, 0.04), 0.03, 4, 2)
+    d.horn('torso', 'straw', (-0.06, 1.52, 0.0), (-0.16, 1.7, 0.0), (-0.05, 0.0, 0.03), 0.03, 4, 2)
+    d.horn('torso', 'straw', (0.0, 0.72, 0.1), (0.04, 0.6, 0.2), (0, -0.1, 0.0), 0.03, 4, 2)   # relleno que se sale
+
+    # Cabeza: saco redondo con ojos de boton, nariz de trapo y boca cosida; mechones de paja.
+    d.ellipsoid('head', 'cloth', (0, 1.78, 0), (0.23, 0.25, 0.23), 8, 4)
+    d.ellipsoid('head', 'patch_red', (0.0, 1.64, -0.17), (0.07, 0.06, 0.08), 6, 2)                 # nariz
+    for sx in (-1, 1):
+        d.ellipsoid('head', 'button', (sx * 0.093, 1.82, -0.195), (0.05, 0.05, 0.03), 6, 3)
+        d.box('head', 'stitch', sx * 0.093 - 0.035, 1.82 - 0.006, -0.226, sx * 0.093 + 0.035, 1.82 + 0.006, -0.222)
+        d.box('head', 'stitch', sx * 0.093 - 0.006, 1.82 - 0.035, -0.226, sx * 0.093 + 0.006, 1.82 + 0.035, -0.222)
+    d.box('head', 'stitch', -0.1, 1.58, -0.21, 0.1, 1.595, -0.2)
+    for x in (-0.09, -0.045, 0.0, 0.045, 0.09):
+        d.box('head', 'stitch', x - 0.006, 1.55, -0.212, x + 0.006, 1.63, -0.2)
+    for i, (x, z, bx, bz) in enumerate(((0.0, 0.0, 0.0, 0.05), (0.1, 0.05, 0.12, 0.08), (-0.1, 0.0, -0.12, 0.04),
+                                         (0.0, -0.1, 0.0, -0.08), (0.05, 0.1, 0.1, 0.14))):
+        d.horn('head', 'straw', (x, 1.98, z), (x + bx, 2.22, z + bz), (bx * 0.5, 0.02, bz * 0.5), 0.035, 4, 2)
+
+    for sx, side in ((-1, 'l'), (1, 'r')):
+        arm, leg = 'arm_' + side, 'leg_' + side
+        # Brazos de tela flojos con puño de paja.
+        d.ellipsoid(arm, 'cloth', (sx * 0.42, 1.38, 0.0), (0.12, 0.12, 0.12), 6, 3)
+        d.tube(arm, 'cloth', [(sx * 0.42, 1.38, 0, 0.1), (sx * 0.5, 1.12, 0.01, 0.092), (sx * 0.54, 0.9, 0.02, 0.08)], 6)
+        d.box(arm, 'patch_blue', sx * 0.5 - 0.1, 1.08, -0.11, sx * 0.5 + 0.1, 1.2, 0.07)
+        d.tube(arm, 'rope', [(sx * 0.54, 0.88, 0.02, 0.085), (sx * 0.54, 0.84, 0.02, 0.085)], 7)
+        d.horn(arm, 'straw', (sx * 0.54, 0.86, 0.02), (sx * 0.62, 0.62, 0.05), (sx * 0.03, 0, 0), 0.04, 4, 2)
+        d.horn(arm, 'straw', (sx * 0.54, 0.86, 0.02), (sx * 0.52, 0.6, -0.06), (0, 0, -0.03), 0.04, 4, 2)
+
+        # Piernas cortas y botas de cuero.
+        d.tube(leg, 'cloth_dark', [(sx * 0.16, 0.8, 0, 0.12), (sx * 0.16, 0.5, 0.0, 0.1), (sx * 0.16, 0.22, 0.0, 0.092)], 6)
+        d.box(leg, 'patch_red', sx * 0.16 - 0.08, 0.46, -0.12, sx * 0.16 + 0.08, 0.6, 0.1)
+        d.tube(leg, 'rope', [(sx * 0.16, 0.26, 0, 0.097), (sx * 0.16, 0.22, 0, 0.097)], 7)
+        d.ellipsoid(leg, 'leather', (sx * 0.16, 0.1, -0.06), (0.125, 0.1, 0.19), 6, 3)
+        d.horn(leg, 'straw', (sx * 0.16, 0.24, 0.02), (sx * 0.16, 0.2, 0.14), (0, -0.04, 0.05), 0.035, 4, 1)
+    d.save(os.path.join(out, 'dummy.obj'), 'Muñeco de trapo con paja y parches (mira hacia -Z)')
+
+    a = Anim('Muñeco: idle, salto (walk), cabezazo (attack), caido (recover), agarrado (held)')
+    a.part('torso', 0, 0.82, 0)
+    a.part('head', 0, 1.55, 0, 'torso')
+    a.part('arm_l', -0.42, 1.38, 0, 'torso')
+    a.part('arm_r', 0.42, 1.38, 0, 'torso')
+    a.part('leg_l', -0.16, 0.8, 0)
+    a.part('leg_r', 0.16, 0.8, 0)
+
+    def pose(t, torso=(0, 0, 0), tp=(0, 0, 0), head=(0, 0, 0), al=(0, 0, 0), ar=(0, 0, 0),
+             ll=(0, 0, 0), lr=(0, 0, 0), lp=(0, 0, 0), rp=None):
+        a.key(t, 'torso', torso[0], torso[1], torso[2], tp[0], tp[1], tp[2])
+        a.key(t, 'head', *head)
+        a.key(t, 'arm_l', *al)
+        a.key(t, 'arm_r', *ar)
+        a.key(t, 'leg_l', ll[0], ll[1], ll[2], lp[0], lp[1], lp[2])
+        a.key(t, 'leg_r', lr[0], lr[1], lr[2], (rp or lp)[0], (rp or lp)[1], (rp or lp)[2])
+
+    # Quieto: se balancea flojo, la cabeza cuelga de lado.
+    a.clip('idle', True, 2.6)
+    for t, k in ((0, 0), (1.3, 1), (2.6, 0)):
+        pose(t, torso=(2 + 2 * k, 4 * k, -3 + 6 * k), head=(8 - 10 * k, -10 + 20 * k, 6 - 12 * k),
+             al=(6 + 4 * k, 0, -8 - 4 * k), ar=(8 - 5 * k, 0, 8 + 4 * k))
+
+    # Salto (walk): el reloj de Game va de 0 (aterrizaje) a ~0.8; se agacha hasta ~0.25,
+    # despega, brazos y cabeza flotan arriba, y cae con las piernas estiradas.
+    a.clip('walk', True, 0.82)
+    pose(0.00, torso=(-6, 0, 0), tp=(0, 0.02, 0), head=(10, 0, 0), al=(150, 0, -26), ar=(150, 0, 26),
+         ll=(6, 0, 0), lr=(6, 0, 0))
+    pose(0.07, torso=(-26, 0, 0), tp=(0, -0.22, -0.04), head=(34, 0, 0), al=(34, 0, -20), ar=(34, 0, 20),
+         ll=(30, 0, 0), lr=(30, 0, 0), lp=(0, -0.2, 0.0))
+    pose(0.22, torso=(-30, 0, 0), tp=(0, -0.28, -0.05), head=(-30, 0, 0), al=(-34, 0, -10), ar=(-34, 0, 10),
+         ll=(50, 0, 0), lr=(50, 0, 0), lp=(0, -0.26, 0.0))
+    pose(0.31, torso=(6, 0, 0), tp=(0, 0.04, 0), head=(-8, 0, 0), al=(150, 0, -30), ar=(150, 0, 30),
+         ll=(-8, 0, 0), lr=(-8, 0, 0))
+    pose(0.55, torso=(-4, 8, 0), tp=(0, 0.02, 0), head=(14, -14, 8), al=(120, 0, -52), ar=(120, 0, 52),
+         ll=(22, 0, 0), lr=(-12, 0, 0))
+    pose(0.82, torso=(-6, 0, 0), tp=(0, 0.02, 0), head=(10, 0, 0), al=(150, 0, -26), ar=(150, 0, 26),
+         ll=(6, 0, 0), lr=(6, 0, 0))
+
+    # Cabezazo (attack): se echa hacia atras y vibra; golpea hacia 0.41 s y rebota.
+    a.clip('attack', False, 0.75)
+    pose(0.00, torso=(2, 0, 0), head=(0, 0, 0), al=(6, 0, -8), ar=(6, 0, 8))
+    pose(0.12, torso=(14, 0, 0), tp=(0, 0, 0.06), head=(-36, 0, 0), al=(-24, 0, -22), ar=(-24, 0, 22),
+         ll=(-10, 0, 0), lr=(-10, 0, 0))
+    pose(0.24, torso=(20, 0, 3), tp=(0, -0.04, 0.1), head=(-48, 4, 0), al=(-34, 0, -28), ar=(-34, 0, 28),
+         ll=(-14, 0, 0), lr=(-14, 0, 0))
+    pose(0.34, torso=(22, 0, -3), tp=(0, -0.05, 0.12), head=(-52, -4, 0), al=(-36, 0, -30), ar=(-36, 0, 30),
+         ll=(-16, 0, 0), lr=(-16, 0, 0))
+    pose(0.41, torso=(-34, 0, 0), tp=(0, -0.08, -0.34), head=(46, 0, 0), al=(80, 0, -50), ar=(80, 0, 50),
+         ll=(14, 0, 0), lr=(14, 0, 0))
+    pose(0.52, torso=(-22, 0, 0), tp=(0, -0.04, -0.22), head=(24, 0, 0), al=(40, 0, -30), ar=(40, 0, 30),
+         ll=(8, 0, 0), lr=(8, 0, 0))
+    pose(0.75, torso=(2, 0, 0), head=(0, 0, 0), al=(6, 0, -8), ar=(6, 0, 8))
+
+    # Caido (recover): vuela, cae de espaldas, se queda tirado y se incorpora mareado.
+    a.clip('recover', False, 1.1)
+    pose(0.00, torso=(28, 0, 0), tp=(0, 0.0, 0), head=(20, 0, 0), al=(150, 0, -70), ar=(150, 0, 70),
+         ll=(-30, 0, 0), lr=(-40, 0, 0))
+    pose(0.18, torso=(84, 0, 0), tp=(0, -0.78, 0.2), head=(-20, 14, 0), al=(150, 0, -60), ar=(150, 0, 60),
+         ll=(84, 0, 6), lr=(80, 0, -6), lp=(0, -0.76, 0.0))
+    pose(0.5, torso=(80, 0, 0), tp=(0, -0.76, 0.2), head=(-14, -16, 6), al=(140, 0, -76), ar=(160, 0, 70),
+         ll=(86, 0, 10), lr=(78, 0, -12), lp=(0, -0.76, 0.0))
+    pose(0.78, torso=(60, 0, 0), tp=(0, -0.55, 0.15), head=(10, 10, 0), al=(90, 0, -40), ar=(90, 0, 40),
+         ll=(70, 0, 4), lr=(66, 0, -4), lp=(0, -0.55, 0.0))
+    pose(1.1, torso=(8, 6, 5), tp=(0, 0, 0), head=(18, 12, -10), al=(12, 0, -12), ar=(12, 0, 12),
+         ll=(2, 0, 0), lr=(2, 0, 0))
+
+    # Agarrado: patalea y mueve los brazos en el aire.
+    a.clip('held', True, 0.6)
+    for t, s_ in ((0.0, 1), (0.15, -1), (0.3, 1), (0.45, -1), (0.6, 1)):
+        pose(t, torso=(8, 6 * s_, 4 * s_), tp=(0, 0.0, 0), head=(14, 16 * s_, 10 * s_),
+             al=(130 - 50 * s_, 0, -45 - 20 * s_), ar=(130 + 50 * s_, 0, 45 - 20 * s_),
+             ll=(30 * s_, 0, 0), lr=(-30 * s_, 0, 0))
+    a.save(os.path.join(out, 'dummy.aeanim'))
+
+
+def bull(out, name, k, calf):
+    """Toro (k = escala; calf = novillo, mas pequeno y de cuernos cortos). Cuadrupedo
+    que mira hacia -Z: cuerpo de joroba, cuernos de marfil, anillo en la nariz y
+    banderillas clavadas en el lomo."""
+    b = Obj()
+
+    def S(*v):
+        return tuple(x * k for x in v)
+
+    # Cuerpo: anca, barril, paleta y morrillo.
+    b.ellipsoid('torso', 'hide', S(0, 1.00, 0.55), S(0.46, 0.46, 0.55), 7, 4)
+    b.ellipsoid('torso', 'hide', S(0, 1.02, -0.05), S(0.52, 0.50, 0.62), 7, 4)
+    b.ellipsoid('torso', 'hide', S(0, 1.16, -0.62), S(0.50, 0.55, 0.52), 7, 4)
+    b.ellipsoid('torso', 'hide_dark', S(0, 1.60, -0.58), S(0.34, 0.24, 0.40), 6, 3)
+    b.ellipsoid('torso', 'hide_light', S(0, 0.72, -0.10), S(0.40, 0.22, 0.55), 6, 3)
+    if not calf:
+        # Banderillas con cinta, clavadas en el morrillo.
+        for x, z, c in ((-0.12, -0.62, 'cape_red'), (0.14, -0.5, 'patch_blue')):
+            b.tube('torso', 'gold', [S(x, 1.76, z, 0.016), S(x + 0.05, 2.12, z + 0.05, 0.012)], 4)
+            b.box('torso', c, *S(x + 0.02, 1.98, z + 0.03, x + 0.14, 2.08, z + 0.05))
+
+    # Cola con mechon.
+    b.tube('tail', 'hide', [S(0, 1.18, 0.96, 0.06), S(0, 0.92, 1.28, 0.045), S(0, 0.62, 1.36, 0.035)], 5)
+    b.ellipsoid('tail', 'hide_dark', S(0, 0.50, 1.36), S(0.07, 0.15, 0.07), 5, 3)
+
+    # Cabeza: craneo, hocico claro, anillo, ojos rojos, orejas y cuernos.
+    b.ellipsoid('head', 'hide', S(0, 1.20, -1.25), S(0.27, 0.28, 0.32), 7, 3)
+    b.ellipsoid('head', 'hide_light', S(0, 1.02, -1.56), S(0.19, 0.16, 0.22), 6, 3)
+    ring = [S(0.075 * math.cos(a * math.pi / 5), 0.90 + 0.075 * math.sin(a * math.pi / 5), -1.74) + (0.012 * k,)
+            for a in range(11)]
+    b.tube('head', 'gold', ring, 4, caps=False)
+    for sx in (-1, 1):
+        b.ellipsoid('head', 'eye_red', S(sx * 0.14, 1.28, -1.45), S(0.04, 0.035, 0.03), 4, 2)
+        b.ellipsoid('head', 'hide_dark', S(sx * 0.34, 1.32, -1.12), S(0.12, 0.05, 0.08), 5, 2)
+        hl = 0.6 if calf else 1.0
+        b.tube('head', 'bone', [S(sx * 0.22, 1.33, -1.20, 0.075 * hl), S(sx * (0.22 + 0.22 * hl), 1.38, -1.17, 0.065 * hl),
+                                S(sx * (0.22 + 0.34 * hl), 1.38 + 0.14 * hl, -1.24, 0.05 * hl),
+                                S(sx * (0.22 + 0.28 * hl), 1.38 + 0.32 * hl, -1.42, 0.028 * hl),
+                                S(sx * (0.22 + 0.16 * hl), 1.38 + 0.42 * hl, -1.64, 0.0)], 5)
+
+    # Patas: la delantera cuelga recta, la trasera doblada hacia atras; pezunas oscuras.
+    for sx, side in ((-1, 'l'), (1, 'r')):
+        for z, tag, back in ((-0.62, 'f', 0.0), (0.62, 'b', 0.18)):
+            leg = 'leg_%s%s' % (tag, side)
+            x = sx * 0.30
+            b.tube(leg, 'hide', [S(x, 1.04, z, 0.17), S(x, 0.56, z + back, 0.12)], 5)
+            b.tube(leg, 'hide_dark', [S(x, 0.56, z + back, 0.11), S(x, 0.14, z, 0.07)], 5)
+            b.ellipsoid(leg, 'hide_dark', S(x, 0.07, z - 0.03), S(0.10, 0.07, 0.12), 5, 3)
+    name_ = name
+    b.save(os.path.join(out, name_ + '.obj'), 'Toro %s (mira hacia -Z)' % name_)
+
+    a = Anim('Toro: idle, walk, windup, charge, recover, attack')
+    a.part('torso', 0, 1.0 * k, 0.0)
+    a.part('head', 0, 1.30 * k, -1.0 * k, 'torso')
+    a.part('tail', 0, 1.18 * k, 0.96 * k, 'torso')
+    for sx, side in ((-1, 'l'), (1, 'r')):
+        a.part('leg_f' + side, sx * 0.30 * k, 1.0 * k, -0.62 * k)
+        a.part('leg_b' + side, sx * 0.30 * k, 1.0 * k, 0.62 * k)
+
+    def pose(t, torso=(0, 0, 0), tp=(0, 0, 0), head=(0, 0, 0), tail=(0, 0, 0),
+             fl=0, fr=0, bl=0, br=0, fp=0.0):
+        a.key(t, 'torso', torso[0], torso[1], torso[2], tp[0] * k, tp[1] * k, tp[2] * k)
+        a.key(t, 'head', *head)
+        a.key(t, 'tail', *tail)
+        a.key(t, 'leg_fl', fl, 0, 0, 0, fp * k, 0)
+        a.key(t, 'leg_fr', fr, 0, 0, 0, fp * k, 0)
+        a.key(t, 'leg_bl', bl, 0, 0, 0, fp * k, 0)
+        a.key(t, 'leg_br', br, 0, 0, 0, fp * k, 0)
+
+    # Quieto: respira, mueve la cabeza y rasca una vez el suelo.
+    a.clip('idle', True, 3.2)
+    pose(0.0, torso=(0, 0, 0), head=(2, -8, 0), tail=(0, -12, 0))
+    pose(0.8, torso=(-1.5, 0, 0), tp=(0, 0.01, 0), head=(-6, 8, 0), tail=(0, 12, 0))
+    pose(1.5, torso=(0, 0, 0), head=(-14, 4, 0), tail=(0, -10, 0))
+    pose(1.8, torso=(-2, 0, 0), head=(-22, 0, 0), tail=(0, 8, 0), fl=34)
+    pose(2.0, torso=(-2, 0, 0), head=(-22, 0, 0), tail=(0, 8, 0), fl=-14)
+    pose(2.2, torso=(-2, 0, 0), head=(-22, 0, 0), tail=(0, -8, 0), fl=36)
+    pose(2.5, torso=(0, 0, 0), head=(-4, -6, 0), tail=(0, 10, 0))
+    pose(3.2, torso=(0, 0, 0), head=(2, -8, 0), tail=(0, -12, 0))
+
+    # Trote: patas en diagonal.
+    a.clip('walk', True, 0.7)
+    n = 8
+    for i in range(n + 1):
+        t = 0.7 * i / n
+        ph = 2 * math.pi * i / n
+        sn = math.sin(ph)
+        pose(t, torso=(-2, 3 * sn, 2 * sn), tp=(0, 0.035 * abs(math.cos(ph)), 0), head=(-8 + 4 * sn, -5 * sn, 0),
+             tail=(8, 20 * sn, 0), fl=34 * sn, br=34 * sn, fr=-34 * sn, bl=-34 * sn)
+
+    # Preparacion: baja la cabeza y escarba con la pata delantera, cola en alto.
+    a.clip('windup', False, 0.8)
+    pose(0.0, head=(0, 0, 0))
+    pose(0.14, torso=(-9, 0, 0), tp=(0, -0.10, -0.02), head=(-38, 0, 0), tail=(38, 0, 0), fl=48, fp=-0.0)
+    pose(0.26, torso=(-9, 0, 0), tp=(0, -0.10, -0.02), head=(-40, 6, 0), tail=(40, 8, 0), fl=-34)
+    pose(0.38, torso=(-9, 0, 0), tp=(0, -0.10, -0.02), head=(-38, -6, 0), tail=(40, -8, 0), fl=50)
+    pose(0.50, torso=(-9, 0, 0), tp=(0, -0.10, -0.02), head=(-40, 6, 0), tail=(40, 8, 0), fl=-34, fr=40)
+    pose(0.62, torso=(-9, 0, 0), tp=(0, -0.10, -0.02), head=(-38, -6, 0), tail=(40, -8, 0), fl=40, fr=-30)
+    pose(0.80, torso=(-12, 0, 0), tp=(0, -0.14, -0.03), head=(-46, 0, 0), tail=(48, 0, 0), fl=20, fr=20, bl=-10, br=-10)
+
+    # Embestida: galope con la cabeza gacha y los cuernos al frente.
+    a.clip('charge', True, 0.32)
+    n = 6
+    for i in range(n + 1):
+        t = 0.32 * i / n
+        ph = 2 * math.pi * i / n
+        pose(t, torso=(-5 + 3 * math.sin(ph), 0, 0), tp=(0, 0.06 * math.sin(2 * ph), 0), head=(-48, 0, 0),
+             tail=(50, 0, 10 * math.sin(ph)), fl=48 * math.sin(ph), fr=48 * math.sin(ph + 0.5),
+             bl=-52 * math.sin(ph + 2.6), br=-52 * math.sin(ph + 3.1))
+
+    # Frenada: patas delanteras clavadas, cabeza arriba, sacude y se recompone.
+    a.clip('recover', False, 0.9)
+    pose(0.0, torso=(-5, 0, 0), head=(-48, 0, 0), tail=(50, 0, 0), fl=50, fr=50, bl=-30, br=-30)
+    pose(0.14, torso=(10, 0, 0), tp=(0, -0.06, 0.06), head=(14, 0, 0), tail=(10, 0, 0), fl=62, fr=62, bl=-20, br=-20)
+    pose(0.4, torso=(6, 0, 0), tp=(0, -0.03, 0.04), head=(-6, 24, 0), tail=(0, 14, 0), fl=30, fr=24, bl=-8, br=-8)
+    pose(0.65, torso=(2, 0, 0), head=(-4, -22, 0), tail=(0, -14, 0), fl=10, fr=8)
+    pose(0.9, torso=(0, 0, 0), head=(2, -8, 0), tail=(0, -12, 0))
+
+    # Cornada (cuerpo a cuerpo): se echa atras, agacha y levanta la cabeza de golpe en ~0.5 s.
+    a.clip('attack', False, 0.75)
+    pose(0.0, head=(2, -8, 0))
+    pose(0.15, torso=(8, 0, 0), tp=(0, -0.02, 0.1), head=(16, 0, 0), tail=(30, 0, 0), fl=26, fr=26)
+    pose(0.34, torso=(-10, 0, 0), tp=(0, -0.10, 0.12), head=(-52, 0, 0), tail=(40, 0, 0), fl=18, fr=18, bl=-12, br=-12)
+    pose(0.5, torso=(-4, 0, 0), tp=(0, -0.02, -0.42), head=(34, 0, 0), tail=(20, 0, 0), fl=44, fr=44, bl=-30, br=-30)
+    pose(0.62, torso=(0, 0, 0), tp=(0, 0, -0.30), head=(20, 0, 0), tail=(10, 0, 0), fl=30, fr=30, bl=-18, br=-18)
+    pose(0.75, head=(2, -8, 0))
+    a.save(os.path.join(out, name_ + '.aeanim'))
+
+
+def minotaur(out):
+    """Minotauro: cuerpo humano enorme y musculoso, cabeza de toro con cuernos, grilletes
+    de oro y un faldon rojo. Mira hacia -Z."""
+    m = Obj()
+
+    # Cintura y faldon.
+    m.tube('torso', 'cape_red', [(0, 1.66, 0, 0.42), (0, 1.02, 0, 0.52)], 8)
+    m.tube('torso', 'gold', [(0, 1.62, 0, 0.44), (0, 1.72, 0, 0.44)], 8, caps=False)
+    m.box('torso', 'gold', -0.12, 1.62, -0.47, 0.12, 1.76, -0.40)
+    # Abdomen, pecho, espalda, trapecios.
+    m.ellipsoid('torso', 'muscle', (0, 1.98, -0.02), (0.40, 0.32, 0.30), 8, 4)
+    for y in (1.84, 2.0, 2.16):
+        m.box('torso', 'muscle_dark', -0.19, y, -0.32, -0.02, y + 0.12, -0.28)
+        m.box('torso', 'muscle_dark', 0.02, y, -0.32, 0.19, y + 0.12, -0.28)
+    m.ellipsoid('torso', 'muscle', (0, 2.45, -0.06), (0.70, 0.46, 0.42), 9, 4)
+    m.box('torso', 'muscle_dark', -0.015, 2.2, -0.48, 0.015, 2.62, -0.40)
+    m.ellipsoid('torso', 'muscle', (0, 2.30, 0.18), (0.64, 0.50, 0.32), 8, 3)
+    m.ellipsoid('torso', 'muscle', (0, 2.90, 0.0), (0.40, 0.22, 0.30), 7, 3)
+
+    # Cabeza de toro: craneo oscuro, hocico claro, anillo de oro, ojos rojos, cuernos.
+    m.ellipsoid('head', 'hide', (0, 3.14, -0.20), (0.31, 0.33, 0.37), 8, 4)
+    m.ellipsoid('head', 'hide_light', (0, 2.98, -0.58), (0.20, 0.17, 0.24), 7, 3)
+    ring = [(0.08 * math.cos(a * math.pi / 5), 2.86 + 0.08 * math.sin(a * math.pi / 5), -0.80, 0.014)
+            for a in range(11)]
+    m.tube('head', 'gold', ring, 4, caps=False)
+    m.ellipsoid('head', 'hide_dark', (0, 3.38, 0.05), (0.26, 0.30, 0.22), 7, 3)     # melena
+    for sx in (-1, 1):
+        m.ellipsoid('head', 'eye_red', (sx * 0.15, 3.22, -0.50), (0.05, 0.04, 0.035), 4, 2)
+        m.ellipsoid('head', 'hide_dark', (sx * 0.38, 3.22, -0.12), (0.14, 0.06, 0.09), 5, 2)
+        m.tube('head', 'bone', [(sx * 0.26, 3.30, -0.18, 0.10), (sx * 0.52, 3.36, -0.16, 0.09),
+                                (sx * 0.76, 3.52, -0.24, 0.07), (sx * 0.80, 3.82, -0.42, 0.045),
+                                (sx * 0.66, 4.02, -0.66, 0.0)], 6)
+
+    for sx, side in ((-1, 'l'), (1, 'r')):
+        arm, fore, leg = 'arm_' + side, 'fore_' + side, 'leg_' + side
+        # Hombro y brazo; brazalete y cadena rota.
+        m.ellipsoid(arm, 'muscle', (sx * 0.86, 2.74, 0.0), (0.30, 0.27, 0.30), 7, 3)
+        m.tube(arm, 'muscle', [(sx * 0.86, 2.72, 0.0, 0.26), (sx * 0.98, 2.30, -0.04, 0.23)], 7)
+        m.tube(arm, 'gold', [(sx * 0.93, 2.50, -0.02, 0.26), (sx * 0.95, 2.40, -0.02, 0.26)], 8, caps=False)
+        # Antebrazo y punyo enorme.
+        m.tube(fore, 'muscle', [(sx * 0.98, 2.30, -0.04, 0.22), (sx * 1.0, 1.80, -0.12, 0.21),
+                                (sx * 1.0, 1.52, -0.2, 0.17)], 7)
+        m.tube(fore, 'gold', [(sx * 1.0, 1.66, -0.17, 0.22), (sx * 1.0, 1.52, -0.2, 0.2)], 8, caps=False)
+        m.ellipsoid(fore, 'muscle', (sx * 1.0, 1.36, -0.24), (0.23, 0.21, 0.23), 7, 3)
+        for i in range(3):
+            m.ellipsoid(fore, 'gun_metal', (sx * 1.0, 1.52 - i * 0.12, 0.0 + i * 0.01), (0.04, 0.05, 0.03), 4, 2)
+        # Pierna con grebas de oro y pezuna.
+        m.tube(leg, 'muscle', [(sx * 0.30, 1.56, 0.0, 0.31), (sx * 0.34, 0.86, -0.04, 0.25),
+                              (sx * 0.34, 0.24, 0.0, 0.17)], 7)
+        m.tube(leg, 'gold', [(sx * 0.34, 0.62, -0.02, 0.21), (sx * 0.34, 0.40, -0.01, 0.2)], 8, caps=False)
+        m.ellipsoid(leg, 'hide_dark', (sx * 0.34, 0.11, -0.09), (0.21, 0.12, 0.3), 6, 3)
+    m.save(os.path.join(out, 'minotaur.obj'), 'Minotauro: cuerpo humano, cabeza de toro (mira hacia -Z)')
+
+    a = Anim('Minotauro: idle, walk, windup, charge, recover, attack, slam, roar')
+    a.part('torso', 0, 1.62, 0.0)
+    a.part('head', 0, 2.95, -0.05, 'torso')
+    a.part('arm_l', -0.86, 2.74, 0.0, 'torso')
+    a.part('arm_r', 0.86, 2.74, 0.0, 'torso')
+    a.part('fore_l', -0.98, 2.30, -0.04, 'arm_l')
+    a.part('fore_r', 0.98, 2.30, -0.04, 'arm_r')
+    a.part('leg_l', -0.30, 1.56, 0.0)
+    a.part('leg_r', 0.30, 1.56, 0.0)
+
+    def pose(t, root=(0, 0, 0), torso=(0, 0, 0), head=(0, 0, 0), al=(0, 0, 0), ar=(0, 0, 0),
+             fl=0, fr=0, ll=0, lr=0, tp=(0, 0, 0)):
+        a.key(t, 'root', 0, 0, 0, root[0], root[1], root[2])
+        a.key(t, 'torso', torso[0], torso[1], torso[2], tp[0], tp[1], tp[2])
+        a.key(t, 'head', *head)
+        a.key(t, 'arm_l', *al)
+        a.key(t, 'arm_r', *ar)
+        a.key(t, 'fore_l', fl, 0, 0)
+        a.key(t, 'fore_r', fr, 0, 0)
+        a.key(t, 'leg_l', ll, 0, 0)
+        a.key(t, 'leg_r', lr, 0, 0)
+
+    # Quieto: respira ancho, punyos cerrados, resopla.
+    a.clip('idle', True, 3.0)
+    for t, v in ((0.0, 0), (1.5, 1), (3.0, 0)):
+        pose(t, torso=(-3 - 2 * v, 3 * v, 0), tp=(0, 0.02 * v, 0), head=(4 - 10 * v, -10 + 20 * v, 0),
+             al=(6 + 3 * v, 0, -10 - 4 * v), ar=(6 + 3 * v, 0, 10 + 4 * v), fl=-22 - 6 * v, fr=-22 - 6 * v)
+
+    # Paso pesado.
+    a.clip('walk', True, 1.05)
+    n = 8
+    for i in range(n + 1):
+        t = 1.05 * i / n
+        ph = 2 * math.pi * i / n
+        sn = math.sin(ph)
+        pose(t, torso=(-8, 6 * sn, 2 * sn), tp=(0, 0.05 * abs(math.cos(ph)), 0), head=(10, -8 * sn, 0),
+             al=(-26 * sn, 0, -10), ar=(26 * sn, 0, 10), fl=-35 + 10 * sn, fr=-35 - 10 * sn,
+             ll=30 * sn, lr=-30 * sn)
+
+    # Preparacion: se encorva, baja los cuernos y escarba con un pie.
+    a.clip('windup', False, 0.95)
+    pose(0.0, torso=(-3, 0, 0), head=(4, 0, 0), al=(6, 0, -10), ar=(6, 0, 10), fl=-22, fr=-22)
+    for t, ll in ((0.22, 40), (0.4, -34), (0.58, 40), (0.76, -34), (0.95, 20)):
+        pose(t, root=(0, -0.22, 0), torso=(-26, 0, 0), tp=(0, 0, -0.1), head=(-34, 0, 0),
+             al=(-40, 0, -30), ar=(-40, 0, 30), fl=-40, fr=-40, ll=ll, lr=-28 if t < 0.9 else -10)
+
+    # Embestida: tronco cargado hacia delante, cuernos al frente, brazos atras.
+    a.clip('charge', True, 0.42)
+    n = 6
+    for i in range(n + 1):
+        t = 0.42 * i / n
+        ph = 2 * math.pi * i / n
+        sn = math.sin(ph)
+        pose(t, root=(0, 0.06 * abs(math.cos(ph)) - 0.08, 0), torso=(-38, 0, 2 * sn), head=(-30, 0, 0),
+             al=(-60 - 8 * sn, 0, -18), ar=(-60 + 8 * sn, 0, 18), fl=-30, fr=-30, ll=52 * sn, lr=-52 * sn)
+
+    # Derrape y vuelta a erguirse.
+    a.clip('recover', False, 1.2)
+    pose(0.0, root=(0, -0.08, 0), torso=(-38, 0, 0), head=(-30, 0, 0), al=(-60, 0, -18), ar=(-60, 0, 18), fl=-30, fr=-30, ll=30, lr=-30)
+    pose(0.16, root=(0, -0.18, 0.1), torso=(14, 0, 0), head=(18, 0, 0), al=(40, 0, -40), ar=(40, 0, 40), fl=-40, fr=-40, ll=-48, lr=-52)
+    pose(0.5, root=(0, -0.1, 0.05), torso=(6, 6, 0), head=(-4, 24, 0), al=(20, 0, -20), ar=(20, 0, 20), fl=-30, fr=-30, ll=-18, lr=-20)
+    pose(0.85, root=(0, -0.04, 0), torso=(-2, -4, 0), head=(0, -22, 0), al=(8, 0, -12), ar=(8, 0, 12), fl=-24, fr=-24, ll=-4, lr=-4)
+    pose(1.2, torso=(-3, 0, 0), head=(4, 0, 0), al=(6, 0, -10), ar=(6, 0, 10), fl=-22, fr=-22)
+
+    # Golpe de puno cruzado con el brazo derecho: pega a ~0.5 s.
+    a.clip('attack', False, 1.0)
+    pose(0.0, torso=(-3, 0, 0), head=(4, 0, 0), al=(6, 0, -10), ar=(6, 0, 10), fl=-22, fr=-22)
+    pose(0.22, root=(0, -0.1, 0.1), torso=(8, 32, 0), head=(10, 20, 0), al=(30, 0, -20), ar=(-70, 0, 40), fl=-30, fr=-80, ll=-12, lr=14)
+    pose(0.4, root=(0, -0.12, 0.14), torso=(10, 38, 0), head=(12, 26, 0), al=(30, 0, -20), ar=(-82, 0, 44), fl=-30, fr=-92, ll=-14, lr=18)
+    pose(0.5, root=(0, -0.06, -0.5), torso=(-24, -34, 0), head=(-10, -22, 0), al=(40, 0, -20), ar=(96, 0, 12), fl=-30, fr=-6, ll=22, lr=-24)
+    pose(0.64, root=(0, -0.04, -0.4), torso=(-18, -26, 0), head=(0, -14, 0), al=(30, 0, -20), ar=(80, 0, 10), fl=-30, fr=-10, ll=16, lr=-16)
+    pose(1.0, torso=(-3, 0, 0), head=(4, 0, 0), al=(6, 0, -10), ar=(6, 0, 10), fl=-22, fr=-22)
+
+    # Pisotón: salta con los dos brazos arriba y los estrella contra el suelo (impacto a ~0.55 de la duracion).
+    a.clip('slam', False, 1.5)
+    pose(0.0, torso=(-3, 0, 0), head=(4, 0, 0), al=(6, 0, -10), ar=(6, 0, 10), fl=-22, fr=-22)
+    pose(0.3, root=(0, -0.2, 0), torso=(10, 0, 0), head=(14, 0, 0), al=(-60, 0, -20), ar=(-60, 0, 20), fl=-40, fr=-40, ll=30, lr=30)
+    pose(0.55, root=(0, 0.6, 0), torso=(16, 0, 0), head=(22, 0, 0), al=(-168, 0, -14), ar=(-168, 0, 14), fl=-16, fr=-16, ll=-14, lr=-14)
+    pose(0.8, root=(0, -0.1, -0.35), torso=(-40, 0, 0), head=(-26, 0, 0), al=(56, 0, -10), ar=(56, 0, 10), fl=-10, fr=-10, ll=20, lr=20)
+    pose(1.0, root=(0, -0.2, -0.25), torso=(-36, 0, 0), head=(-20, 0, 0), al=(50, 0, -10), ar=(50, 0, 10), fl=-10, fr=-10, ll=22, lr=22)
+    pose(1.5, torso=(-3, 0, 0), head=(4, 0, 0), al=(6, 0, -10), ar=(6, 0, 10), fl=-22, fr=-22)
+
+    # Rugido: echa el pecho atras, hocico al cielo y brazos abiertos, temblando.
+    a.clip('roar', False, 1.8)
+    pose(0.0, torso=(-3, 0, 0), head=(4, 0, 0), al=(6, 0, -10), ar=(6, 0, 10), fl=-22, fr=-22)
+    pose(0.35, root=(0, -0.1, 0), torso=(14, 0, 0), head=(36, 0, 0), al=(10, 0, -64), ar=(10, 0, 64), fl=-50, fr=-50, ll=-6, lr=-6)
+    for i in range(1, 17):
+        t = 0.35 + 0.075 * i
+        s_ = 1 if i % 2 else -1
+        pose(t, root=(0, -0.08, 0), torso=(16, 2.5 * s_, 2 * s_), head=(38 + 3 * s_, 3 * s_, 0),
+             al=(12, 0, -68 + 4 * s_), ar=(12, 0, 68 - 4 * s_), fl=-54, fr=-54, ll=-6, lr=-6)
+    pose(1.8, torso=(-3, 0, 0), head=(4, 0, 0), al=(6, 0, -10), ar=(6, 0, 10), fl=-22, fr=-22)
+    a.save(os.path.join(out, 'minotaur.aeanim'))
+
+
+def ammo(out):
+    """Paquetes de balas que sueltan los enemigos (modelos sin animacion)."""
+    r = Obj()
+    # Seis cartuchos de revolver de pie, atados con una cinta.
+    for i, (x, z) in enumerate(((-0.07, -0.04), (0.0, -0.04), (0.07, -0.04), (-0.07, 0.04), (0.0, 0.04), (0.07, 0.04))):
+        r.tube('root', 'gun_brass', [(x, 0.0, z, 0.032), (x, 0.13, z, 0.03)], 8)
+        r.tube('root', 'ammo_tip', [(x, 0.13, z, 0.028), (x, 0.17, z, 0.018), (x, 0.19, z, 0.0)], 8)
+        r.tube('root', 'gun_metal', [(x, 0.0, z, 0.036), (x, 0.012, z, 0.036)], 8)
+    r.box('root', 'gun_grip', -0.12, 0.05, -0.085, 0.12, 0.085, 0.085)
+    r.box('root', 'gun_glow', -0.1, 0.06, -0.087, 0.1, 0.07, -0.083)
+    r.save(os.path.join(out, 'ammo_revolver.obj'), 'Paquete de balas de revolver')
+
+    s = Obj()
+    # Tres cartuchos de escopeta rojos con base de laton.
+    for x in (-0.07, 0.0, 0.07):
+        s.tube('root', 'shell_red', [(x, 0.03, 0.0, 0.04), (x, 0.17, 0.0, 0.039)], 8)
+        s.tube('root', 'gun_brass', [(x, 0.0, 0.0, 0.042), (x, 0.045, 0.0, 0.042)], 8)
+        s.tube('root', 'gun_dark', [(x, 0.17, 0.0, 0.032), (x, 0.185, 0.0, 0.03)], 8)
+    s.box('root', 'gun_grip', -0.13, 0.08, -0.05, 0.13, 0.11, 0.05)
+    s.box('root', 'gun_glow', -0.11, 0.09, -0.052, 0.11, 0.1, -0.048)
+    s.save(os.path.join(out, 'ammo_shotgun.obj'), 'Paquete de cartuchos de escopeta')
+
+
 def statics(out):
     p = Obj()
     p.box('root', 'stone', -0.9, 0.0, -0.9, 0.9, 0.4, 0.9)
@@ -558,6 +1172,9 @@ def statics(out):
 if __name__ == '__main__':
     out = sys.argv[1] if len(sys.argv) > 1 else 'assets/models'
     os.makedirs(out, exist_ok=True)
-    for make in (demon, brute, revolver, shotgun, statics):
+    for make in (demon, brute, revolver, shotgun, fists, dummy, ammo, statics):
         make(out)
+    bull(out, 'bull', 1.0, False)
+    bull(out, 'calf', 0.72, True)
+    minotaur(out)
     print('modelos escritos en', out)

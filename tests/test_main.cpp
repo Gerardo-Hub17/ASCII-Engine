@@ -207,6 +207,56 @@ int main(int argc, char** argv) {
             case GoalKind::Fire: bot.fire = (k % 30) < 2; break;
             case GoalKind::Reload: bot.reload = k == 5; break;
             case GoalKind::Swap: bot.swap = (k % 80) == 1; break;
+            case GoalKind::Punch:
+            case GoalKind::Grab:
+            case GoalKind::Throw:
+            case GoalKind::Pickup: {
+                if (k == 1 && st.goal != GoalKind::Throw)
+                    game.debugPlace({0, 0, 12}, 0, 0);
+
+                std::vector<Vector3> list = game.enemyPositions();
+                maxEnemies = std::max(maxEnemies, static_cast<int>(list.size()));
+                const Vector3 me = game.position();
+                Vector3 target;
+                bool haveTarget = false;
+                float dist = 99.0f;
+
+                if (!list.empty() && !game.holding()) {
+                    size_t best = 0;
+
+                    for (size_t i = 1; i < list.size(); ++i)
+                        if ((list[i] - me).length() < (list[best] - me).length())
+                            best = i;
+
+                    target = list[best] + Vector3(0, 0.9f, 0);
+                    haveTarget = true;
+                } else if (list.empty() && st.goal == GoalKind::Pickup) {
+                    // Sin enemigos: va a por el paquete de balas del suelo.
+                    std::vector<Vector3> packs = game.pickupPositions();
+
+                    if (!packs.empty()) {
+                        target = packs[0] + Vector3(0, 0.9f, 0);
+                        haveTarget = true;
+                    }
+                }
+
+                if (haveTarget) {
+                    Vector3 d = target - (me + Vector3(0, 1.55f, 0));
+                    float flat = std::sqrt(d.x * d.x + d.z * d.z);
+                    dist = flat;
+                    game.debugPlace(me, std::atan2(-d.x, -d.z), std::atan2(d.y, flat));
+                    bot.moveY = flat > 1.8f ? 1.0f : 0.0f;
+                }
+
+                if (st.goal == GoalKind::Punch || st.goal == GoalKind::Pickup)
+                    bot.fire = haveTarget && dist < 2.8f && !game.holding() && (k % 20) < 2;
+                else if (st.goal == GoalKind::Grab)
+                    bot.reload = haveTarget && dist < 2.4f && !game.holding() && (k % 16) == 1;
+                else if (st.goal == GoalKind::Throw)
+                    bot.reload = game.holding() && (k % 30) == 3;
+
+                break;
+            }
             case GoalKind::Kill: {
                 // El jugador venia de un trampolin: vuelve al suelo abierto.
                 if (k == 1)
@@ -263,13 +313,37 @@ int main(int argc, char** argv) {
         CHECK(maxEnemies >= 1);
         CHECK(game.stats().reloads >= 1 && game.stats().swaps >= 1 && game.stats().dashes >= 1);
         CHECK(game.stats().slams >= 1 && game.stats().pads >= 1);
+        CHECK(game.stats().punchHits >= 4 && game.stats().grabs >= 1 && game.stats().throws >= 1);
+        CHECK(game.stats().pickups >= 1);
 
-        // Pasados unos segundos empieza la primera oleada.
+        // Pasados unos segundos el motor carga la campaña (La Plaza) con las balas del jugador.
         InputState idle;
-        for (int i = 0; i < 60 * 4; ++i)
+        for (int i = 0; i < 60 * 5; ++i)
             engine.update(idle, dt);
-        CHECK(game.wave() >= 1 && game.enemiesAlive() > 0);
+        CHECK(game.levelTitle() == "La Plaza");
+        CHECK(!game.tutorialActive());
+        CHECK(game.enemiesAlive() == 0);
+        CHECK(game.reserve(0) >= 24);
         engine.render();
+
+        // Vuelve a la arena (sin tutorial) para las pruebas que siguen.
+        CHECK(engine.changeLevel("maps/arena.aemap", false));
+        CHECK(!engine.changeLevel("maps/no_existe.aemap"));
+        CHECK(engine.game().levelTitle().empty());
+    }
+
+    // Sin tutorial, la arena sigue siendo el modo de oleadas infinitas.
+    {
+        Engine waves;
+        EngineConfig wc;
+        wc.map = "maps/arena.aemap";
+        wc.tutorial = false;
+        CHECK(waves.init(files, wc, error));
+        InputState idle;
+        for (int i = 0; i < 60 * 3; ++i)
+            waves.update(idle, 1.0f / 60.0f);
+        CHECK(waves.game().wave() >= 1 && waves.game().enemiesAlive() > 0);
+        CHECK(waves.game().levelTitle().empty());
     }
 
     // ---------------- Navegacion: los enemigos encuentran camino siempre ----------------
@@ -451,6 +525,291 @@ int main(int argc, char** argv) {
         runCharge(2, states, health, peak, windup);
         CHECK(states & (1 << 4));
         CHECK(health > 99.0f);
+    }
+
+    // ---------------- Municion, puños, agarre y muñecos ----------------
+    {
+        // Partida sin tutorial con un centinela lejano (evita que lleguen oleadas nuevas).
+        auto fresh = [&](Engine& e2) -> Game& {
+            EngineConfig c2;
+            c2.tutorial = false;
+            CHECK(e2.init(files, c2, error));
+            Game& g2 = e2.game();
+            g2.debugClearEnemies();
+            g2.debugSpawn("brute", {-18, 0, -18}, false);
+            g2.debugPlace({0, 0, 15}, 0, 0);
+            return g2;
+        };
+        auto run = [&](Engine& e2, const InputState& in2, float seconds) {
+            for (int i = 0; i < static_cast<int>(seconds * 60); ++i)
+                e2.update(in2, 1.0f / 60.0f);
+        };
+
+        const InputState none;
+        InputState fireIn, reloadIn, swapIn;
+        fireIn.fire = true;
+        reloadIn.reload = true;
+        swapIn.swap = true;
+
+        // Hay tres armas: revolver, escopeta y puños.
+        {
+            Engine e2;
+            Game& g2 = fresh(e2);
+            Level lv;
+            FontLibrary f2;
+            CHECK(lv.load(files, f2, "maps/arena.aemap", error));
+            CHECK(lv.weapons.size() == 3 && lv.weapons[2].fists && lv.weapons[0].pickupMesh >= 0);
+            CHECK(lv.findEnemyType("dummy") >= 0 && lv.enemyTypes[lv.findEnemyType("dummy")].hopper);
+            CHECK(g2.reserve(0) == lv.weapons[0].reserveStart && g2.reserve(0) > 0);
+        }
+
+        // Recarga con reserva: solo se carga lo que hay.
+        {
+            Engine e2;
+            Game& g2 = fresh(e2);
+            g2.debugSetAmmo(0, 2, 3);
+            run(e2, reloadIn, 0.05f);
+            run(e2, none, 2.2f);
+            CHECK(g2.ammo() == 5);
+            CHECK(g2.reserve(0) == 0);
+
+            // Sin reserva no se puede recargar.
+            g2.debugSetAmmo(0, 1, 0);
+            run(e2, reloadIn, 0.05f);
+            CHECK(!g2.reloading());
+            CHECK(g2.ammo() == 1);
+
+            // Disparar con el cargador vacio recarga solo, si hay reserva.
+            g2.debugSetAmmo(0, 0, 10);
+            run(e2, fireIn, 0.1f);
+            run(e2, none, 2.2f);
+            CHECK(g2.ammo() == 6 && g2.reserve(0) == 4);
+        }
+
+        // Sin una sola bala se pasa solo a los puños.
+        {
+            Engine e2;
+            Game& g2 = fresh(e2);
+            g2.debugSetAmmo(0, 0, 0);
+            run(e2, fireIn, 0.1f);
+            run(e2, none, 1.0f);
+            CHECK(g2.weaponIndex() == 2);
+            CHECK(g2.stats().shots == 0);
+        }
+
+        // Los enemigos sueltan balas cuando te quedas sin ellas, y se recogen al acercarse.
+        {
+            Engine e2;
+            Game& g2 = fresh(e2);
+
+            for (int w = 0; w < 3; ++w)
+                g2.debugSetAmmo(w, 0, 0);
+
+            run(e2, swapIn, 0.05f);
+            run(e2, none, 0.9f);
+            run(e2, swapIn, 0.05f);
+            run(e2, none, 0.9f);
+            CHECK(g2.weaponIndex() == 2);
+
+            const int d = g2.debugSpawn("dummy", {0, 0, 12.6f}, false);
+            CHECK(d >= 0);
+            int punches = 0;
+
+            for (int i = 0; i < 60 * 6 && g2.debugEnemyHealth(d) > 0; ++i) {
+                InputState in2;
+                in2.fire = (i % 24) < 2;
+                e2.update(in2, 1.0f / 60.0f);
+            }
+
+            punches = g2.stats().punchHits;
+            std::printf("puños: %d golpes para matar a un muñeco, drops en el suelo %zu\n", punches,
+                        g2.pickupsOnGround());
+            CHECK(g2.stats().kills == 1);
+            CHECK(punches >= 3 && punches <= 5);
+            CHECK(g2.pickupsOnGround() >= 1);
+
+            // Quieto: el paquete vuela hacia ti si estas cerca.
+            run(e2, none, 1.5f);
+            CHECK(g2.stats().pickups >= 1);
+            CHECK(g2.reserve(0) + g2.reserve(1) > 0);
+            CHECK(g2.pickupsOnGround() == 0);
+
+            // Con la reserva llena el paquete se queda en el suelo.
+            g2.debugSetAmmo(0, 6, 36);
+            g2.debugDropAmmo(0, g2.position());
+            const int before = g2.stats().pickups;
+            run(e2, none, 1.0f);
+            CHECK(g2.stats().pickups == before);
+            CHECK(g2.reserve(0) == 36);
+            CHECK(g2.pickupsOnGround() == 1);
+        }
+
+        // El deslizamiento se agota y no se puede mantener sin fin.
+        {
+            Engine e2;
+            Game& g2 = fresh(e2);
+            InputState sl;
+            sl.moveY = 1;
+            sl.slide = true;
+            float slidingTime = 0, minEnergy = 1;
+
+            for (int i = 0; i < 60 * 4; ++i) {
+                e2.update(sl, 1.0f / 60.0f);
+                slidingTime += g2.sliding() ? 1.0f / 60.0f : 0.0f;
+                minEnergy = std::min(minEnergy, g2.slideEnergy());
+
+                if (std::fabs(g2.position().z) > 18.0f)
+                    g2.debugPlace({0, 0, 15}, 0, 0);
+            }
+
+            std::printf("deslizamiento: %.2f s de 4.0 s con el boton mantenido, energia minima %.2f\n",
+                        slidingTime, minEnergy);
+            CHECK(slidingTime > 0.8f && slidingTime < 1.5f);
+            CHECK(minEnergy < 0.02f);
+
+            // Al soltar se recupera.
+            run(e2, none, 3.0f);
+            CHECK(g2.slideEnergy() > 0.99f);
+            sl.slide = true;
+            run(e2, sl, 0.2f);
+            CHECK(g2.sliding());
+        }
+
+        // Muñecos: saltan (se despegan del suelo, con reposo entre saltos), se acercan y dan cabezazos.
+        {
+            Engine e2;
+            Game& g2 = fresh(e2);
+            const int d = g2.debugSpawn("dummy", {0, 0, 4}, true);
+            float startDistance = (g2.debugEnemyPosition(d) - g2.position()).length();
+            int landings = 0, headbutts = 0, lastState = -1;
+            bool wasAir = false, sawGround = false;
+            float maxY = 0;
+            float lowestHealth = 100;
+
+            for (int i = 0; i < 60 * 8; ++i) {
+                e2.update(none, 1.0f / 60.0f);
+                const Vector3 p2 = g2.debugEnemyPosition(d);
+                const bool air = p2.y > 0.12f;
+                maxY = std::max(maxY, p2.y);
+                landings += (wasAir && !air) ? 1 : 0;
+                sawGround = sawGround || (!air && i > 30);
+                wasAir = air;
+                const int st = g2.debugEnemyState(d);
+                headbutts += (st == 2 && lastState != 2) ? 1 : 0;
+                lastState = st;
+                lowestHealth = std::min(lowestHealth, g2.health());
+                CHECK(p2.y < 2.5f);
+            }
+
+            const float endDistance = (g2.debugEnemyPosition(d) - g2.position()).length();
+            std::printf("muñeco: salto max %.2f m, %d aterrizajes, %d cabezazos, distancia %.1f -> %.1f, vida del jugador %.0f\n",
+                        maxY, landings, headbutts, startDistance, endDistance, lowestHealth);
+            CHECK(maxY > 0.35f && maxY < 1.2f);
+            CHECK(landings >= 3);
+            CHECK(sawGround);
+            CHECK(endDistance < startDistance);
+            CHECK(headbutts >= 1);
+            CHECK(lowestHealth < 100.0f);
+        }
+
+        // Un puño quita vida a corta distancia y no llega lejos.
+        {
+            Engine e2;
+            Game& g2 = fresh(e2);
+            run(e2, swapIn, 0.05f);
+            run(e2, none, 0.9f);
+            run(e2, swapIn, 0.05f);
+            run(e2, none, 0.9f);
+            CHECK(g2.weaponIndex() == 2);
+
+            const int far = g2.debugSpawn("dummy", {0, 0, 8}, false);
+            run(e2, fireIn, 0.05f);
+            run(e2, none, 0.5f);
+            CHECK(g2.stats().punches == 1 && g2.stats().punchHits == 0);
+            CHECK(g2.debugEnemyHealth(far) >= 4.0f);
+
+            g2.debugClearEnemies();
+            g2.debugSpawn("brute", {-18, 0, -18}, false);
+            const int near = g2.debugSpawn("dummy", {0, 0, 12.6f}, false);
+            run(e2, none, 0.2f);
+            run(e2, fireIn, 0.05f);
+            run(e2, none, 0.4f);
+            CHECK(g2.stats().punchHits == 1);
+            CHECK(g2.debugEnemyHealth(near) < 4.0f && g2.debugEnemyHealth(near) > 2.0f);
+        }
+
+        // Agarrar, forcejear y lanzar contra una pared.
+        {
+            Engine e2;
+            Game& g2 = fresh(e2);
+            run(e2, swapIn, 0.05f);
+            run(e2, none, 0.9f);
+            run(e2, swapIn, 0.05f);
+            run(e2, none, 0.9f);
+
+            // De espaldas al muro sur (z = 20): el lanzamiento choca enseguida.
+            g2.debugPlace({0, 0, 17.5f}, 3.14159265f, 0);
+            const int d = g2.debugSpawn("dummy", {0, 0, 18.9f}, false);
+            run(e2, none, 0.2f);
+            run(e2, reloadIn, 0.05f);
+            run(e2, none, 0.3f);
+            CHECK(g2.holding());
+            CHECK(g2.debugEnemyState(d) == 6);
+
+            // Sujeto: queda delante, de cara, y no ataca.
+            const float hp = g2.health();
+            run(e2, none, 2.0f);
+            CHECK(g2.holding());
+            CHECK(g2.health() >= hp);
+            const float flat = Vector3(g2.debugEnemyPosition(d).x - g2.position().x, 0,
+                                       g2.debugEnemyPosition(d).z - g2.position().z).length();
+            CHECK(flat > 0.6f && flat < 2.2f);
+
+            // Golpeado estando agarrado hace mas dano que suelto.
+            const float before = g2.debugEnemyHealth(d);
+            run(e2, fireIn, 0.05f);
+            run(e2, none, 0.4f);
+            CHECK(before - g2.debugEnemyHealth(d) > 1.1f);
+
+            const float thrownHp = g2.debugEnemyHealth(d);
+            run(e2, reloadIn, 0.05f);
+            run(e2, none, 0.05f);
+            CHECK(!g2.holding());
+            CHECK(g2.stats().throws == 1);
+            run(e2, none, 0.6f);
+            CHECK(g2.debugEnemyHealth(d) < thrownHp - 1.5f);      // se estrello contra el muro
+            CHECK(g2.debugEnemyState(d) == 5);                    // y queda aturdido
+
+            // Aturdido recibe el doble: golpe de gracia.
+            const int kills = g2.stats().kills;
+            g2.debugPlace({g2.debugEnemyPosition(d).x, 0, g2.debugEnemyPosition(d).z - 1.6f}, 3.14159265f, 0);
+            run(e2, none, 0.1f);
+            run(e2, fireIn, 0.05f);
+            run(e2, none, 0.5f);
+            CHECK(g2.stats().kills == kills + 1 || g2.debugEnemyHealth(d) < 0.5f);
+        }
+
+        // Lanzado contra otro enemigo: lo golpea.
+        {
+            Engine e2;
+            Game& g2 = fresh(e2);
+            run(e2, swapIn, 0.05f);
+            run(e2, none, 0.9f);
+            run(e2, swapIn, 0.05f);
+            run(e2, none, 0.9f);
+            g2.debugPlace({0, 0, 15}, 0, 0);
+            const int a2 = g2.debugSpawn("dummy", {0, 0, 13.4f}, false);
+            const int b2 = g2.debugSpawn("dummy", {0, 0, 9.5f}, false);
+            run(e2, none, 0.2f);
+            run(e2, reloadIn, 0.05f);
+            run(e2, none, 0.3f);
+            CHECK(g2.holding());
+            run(e2, reloadIn, 0.05f);
+            run(e2, none, 0.9f);
+            const bool bHit = g2.debugEnemyHealth(b2) < 4.0f || g2.debugEnemyHealth(b2) < 0.0f;
+            std::printf("lanzamiento contra otro: vida a=%.1f b=%.1f\n", g2.debugEnemyHealth(a2), g2.debugEnemyHealth(b2));
+            CHECK(bHit);
+        }
     }
 
     // ---------------- Sonido ----------------
@@ -765,6 +1124,251 @@ int main(int argc, char** argv) {
             std::remove(path.c_str());
         }
 
+    }
+
+
+    // ------------------------------------------------------------ campaña (v0.7)
+    {
+        auto makeCampaign = [&](Engine& e, const std::string& map, bool tutorial) {
+            EngineConfig c;
+            c.map = map;
+            c.tutorial = tutorial;
+            c.samples = 1;
+            std::string err;
+            CHECK(e.init(files, c, err));
+            if (!err.empty())
+                std::printf("campana: %s\n", err.c_str());
+        };
+        InputState idle;
+        auto run = [&](Engine& e, const InputState& in, int frames) {
+            for (int i = 0; i < frames; ++i)
+                e.update(in, 1.0f / 60.0f);
+        };
+
+        // El nivel carga: encuentros, rejas, puntos de control, salida y el jefe.
+        Level plaza;
+        {
+            FontLibrary fonts;
+            std::string err;
+            CHECK(fonts.load(files, "terminal", err));
+            CHECK(plaza.load(files, fonts, "maps/plaza.aemap", err));
+            CHECK(plaza.campaign());
+            CHECK(plaza.encounters.size() == 4);
+            CHECK(plaza.gates.size() == 8);
+            CHECK(plaza.checkpoints.size() >= 4);
+            CHECK(plaza.hasExit);
+            CHECK(plaza.clouds && plaza.sunDisc && !plaza.embers);
+            CHECK(plaza.encounters.back().boss);
+            CHECK(!plaza.ammoPacks.empty());
+            int bosses = 0;
+            for (const EnemyType& t : plaza.enemyTypes) bosses += t.boss;
+            CHECK(bosses == 1);
+            for (const Gate& g : plaza.gates) CHECK(g.triangles.size() >= 12);
+        }
+
+        // Cada zona de combate se puede cruzar: hay camino (grilla de navegacion) entre
+        // el punto de control anterior y los enemigos que aparecen.
+        {
+            Engine e;
+            makeCampaign(e, "maps/plaza.aemap", false);
+            const Navigation& nav = e.game().navigation();
+            CHECK(nav.freeCells() > 5000);
+
+            for (const Encounter& en : plaza.encounters)
+                for (const EncounterFoe& f : en.foes) {
+                    if (!nav.walkable(f.position.x, f.position.z))
+                        std::printf("foe bloqueado: %s en %.1f %.1f\n", en.name.c_str(), f.position.x, f.position.z);
+                    CHECK(nav.walkable(f.position.x, f.position.z));
+                }
+        }
+
+        // Estar en la calle inicial no dispara combates ni gasta navegacion.
+        {
+            Engine e;
+            makeCampaign(e, "maps/plaza.aemap", false);
+            run(e, idle, 120);
+            CHECK(e.game().activeEncounter() < 0);
+            CHECK(e.game().enemiesAlive() == 0);
+            CHECK(e.game().encounterCount() == 4);
+            CHECK(!e.game().gateClosed(0));      // g_plaza_in sigue abierta
+            CHECK(e.game().gateClosed(1));       // g_plaza_out cerrada desde el inicio
+            CHECK(e.game().pickupsOnGround() >= 2);   // paquetes fijos del mapa
+        }
+
+        // Entrar en la plaza activa el combate: se cierra la reja de atras y salen las oleadas.
+        {
+            Engine e;
+            makeCampaign(e, "maps/plaza.aemap", false);
+            Game& g = e.game();
+            run(e, idle, 10);
+            g.debugPlace({0, 0, -20}, 0, 0);
+            run(e, idle, 5);
+            CHECK(g.activeEncounter() == 0);
+            CHECK(g.gateClosed(0) && g.gateClosed(1));
+            CHECK(g.enemiesAlive() == 3);
+            CHECK(g.debugEnemyEncounter(0) == 0);
+
+            // La reja cerrada es solida: no se puede volver a la calle.
+            g.debugPlace({0, 0, -15}, 0, 0);
+            InputState back;
+            back.moveY = -1;
+            run(e, back, 90);
+            CHECK(g.position().z < -13.5f);
+
+            // Si el jugador muere, vuelve al punto de control con todo reiniciado.
+            g.debugSetHealth(-1);
+            run(e, idle, 10);
+            InputState fire;
+            fire.fire = true;
+            run(e, fire, 120);
+            run(e, idle, 2);
+            CHECK(g.health() > 99.0f);
+            CHECK(g.deaths() == 1);
+            CHECK(g.activeEncounter() < 0);
+            CHECK(g.enemiesAlive() == 0);
+            CHECK(!g.gateClosed(0));
+            CHECK(g.position().z > -10.0f);       // en la calle, no dentro del combate
+        }
+
+        // Matar a todos de una oleada trae la siguiente; al final se abre la salida.
+        {
+            Engine e;
+            makeCampaign(e, "maps/plaza.aemap", false);
+            Game& g = e.game();
+            g.debugPlace({0, 0, -20}, 0, 0);
+            run(e, idle, 5);
+            CHECK(g.activeEncounter() == 0);
+
+            auto killAll = [&]() {
+                for (int i = 0; i < g.debugEnemyCount(); ++i)
+                    g.debugHurtEnemy(i, 1000.0f);
+                run(e, idle, 10);
+            };
+
+            killAll();
+            run(e, idle, 150);                    // la pausa entre oleadas
+            CHECK(g.enemiesAlive() == 3);         // oleada 2: toro + 2 novillos
+            CHECK(g.activeEncounter() == 0);
+            killAll();
+            run(e, idle, 20);
+            CHECK(g.activeEncounter() < 0);
+            CHECK(g.encountersDone() == 1);
+            CHECK(!g.gateClosed(0) && !g.gateClosed(1));     // todo abierto
+            CHECK(g.pickupsOnGround() >= 1);
+        }
+
+        // Punto de control: al pasar cerca se activa y se vuelve alli.
+        {
+            Engine e;
+            makeCampaign(e, "maps/plaza.aemap", false);
+            Game& g = e.game();
+            CHECK(g.checkpointIndex() == -1);
+            g.debugPlace({0, 0, -8}, 0, 0);
+            run(e, idle, 5);
+            CHECK(g.checkpointIndex() == 0);
+        }
+
+        // El jefe: onda de choque que se esquiva saltando, furia al 50% con refuerzos.
+        {
+            Engine e;
+            makeCampaign(e, "maps/plaza.aemap", false);
+            Game& g = e.game();
+            g.debugPlace({0, 0, -160}, 0, 0);
+            run(e, idle, 5);
+            CHECK(g.activeEncounter() == 3);
+            CHECK(g.bossAlive());
+            CHECK(g.bossHealth() > 0.99f);
+            CHECK(g.enemiesAlive() == 1);
+
+            // Se queda lejos y observamos hasta que use el pisoton.
+            bool slammed = false;
+            float hpBefore = 100.0f;
+            for (int i = 0; i < 60 * 40 && !slammed; ++i) {
+                g.debugSetHealth(100.0f);
+                e.update(idle, 1.0f / 60.0f);
+                slammed = g.debugWaveCount() > 0;
+                hpBefore = g.health();
+            }
+            CHECK(slammed);
+            (void)hpBefore;
+
+            // Con la onda en marcha, un salto la deja pasar por debajo; en el suelo duele.
+            const Vector3 boss = g.debugEnemyPosition(0);
+            CHECK(g.debugWaveRadius() > 0.5f);
+            g.debugSetHealth(100.0f);
+            bool hitInAir = false;
+            for (int i = 0; i < 8 && g.debugWaveCount() > 0; ++i) {
+                g.debugPlace({boss.x, 1.4f, boss.z + g.debugWaveRadius()}, 0, 0);
+                g.debugVelocity({0, 0, 0});
+                e.update(idle, 1.0f / 600.0f);
+                hitInAir = hitInAir || g.health() < 100.0f;
+            }
+            CHECK(!hitInAir);
+
+            bool hitOnGround = false;
+            for (int i = 0; i < 12 && g.debugWaveCount() > 0 && !hitOnGround; ++i) {
+                g.debugPlace({boss.x, 0.0f, boss.z + g.debugWaveRadius()}, 0, 0);
+                g.debugVelocity({0, 0, 0});
+                e.update(idle, 1.0f / 600.0f);
+                hitOnGround = g.health() < 100.0f;
+            }
+            CHECK(hitOnGround);
+        }
+
+        {
+            Engine e;
+            makeCampaign(e, "maps/plaza.aemap", false);
+            Game& g = e.game();
+            g.debugPlace({0, 0, -160}, 0, 0);
+            run(e, idle, 5);
+            CHECK(g.bossAlive());
+
+            // Pegada de la onda de choque contra el suelo: quita vida si estas en el suelo.
+            // Fase 2: al bajar de la mitad, ruge e invoca novillos.
+            g.debugHurtEnemy(0, 36.0f);        // 70 -> 34 (< 50%)
+            int summoned = 0;
+            for (int i = 0; i < 60 * 12; ++i) {
+                g.debugSetHealth(100.0f);
+                e.update(idle, 1.0f / 60.0f);
+                summoned = std::max(summoned, static_cast<int>(g.enemiesAlive()));
+                if (summoned >= 4)
+                    break;
+            }
+            CHECK(summoned >= 4);              // jefe + 3 novillos invocados
+            CHECK(g.bossHealth() < 0.5f);
+
+            // Matarlo termina el combate, abre la salida y suena fanfarria.
+            for (int i = 0; i < g.debugEnemyCount(); ++i)
+                g.debugHurtEnemy(i, 1000.0f);
+            for (int i = 0; i < 60 * 6; ++i) {
+                g.debugSetHealth(100.0f);
+                e.update(idle, 1.0f / 60.0f);
+            }
+            CHECK(!g.bossAlive());
+            CHECK(g.activeEncounter() < 0);
+            CHECK(g.encountersDone() >= 1);
+            CHECK(!g.gateClosed(6) && !g.gateClosed(7));
+
+            // La salida solo cuenta con todos los combates hechos.
+            g.debugPlace({0, 0, -212}, 0, 0);
+            run(e, idle, 5);
+            CHECK(!g.levelComplete());
+        }
+
+        // Cambio de nivel: terminar el tutorial lleva a la campaña con las balas del jugador.
+        {
+            Engine e;
+            makeCampaign(e, "maps/arena.aemap", true);
+            Game& g = e.game();
+            CHECK(g.tutorialActive());
+            g.skipTutorial();
+            g.debugSetAmmo(0, 3, 30);
+            run(e, idle, 60 * 5);
+            CHECK(g.levelTitle() == "La Plaza");
+            CHECK(!g.tutorialActive());
+            CHECK(g.ammo() == 3);
+            CHECK(g.reserve(0) == 30);
+        }
     }
 
     // Tamanos extremos.

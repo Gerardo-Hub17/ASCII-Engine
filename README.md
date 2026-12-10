@@ -35,10 +35,13 @@ y usarla en un material con `ae_font mia`. No hay que tocar codigo.
 
 Nada de geometria va en el codigo.
 
-- `assets/maps/*.aemap`: nivel (cajas, luces, cielo, niebla, armas, enemigos, modelos).
+- `assets/maps/*.aemap`: nivel (cajas, luces, cielo, niebla, armas, enemigos, modelos). `common.aemap`
+  guarda las armas y enemigos compartidos; `arena.aemap` es el tutorial (y las oleadas con `--tutorial 0`)
+  y `plaza.aemap` es el nivel 1 de la campaña: una plaza de toros soleada con combates por zonas,
+  rejas que se cierran, puntos de control, balas limitadas y el jefe minotauro.
 - `assets/models/*.obj` + `.mtl`: modelos exportados de Blender (Wavefront). Los colores de vertice se respetan.
   Cada objeto (`o`) del OBJ es una parte que se puede animar.
-- `assets/models/*.aeanim`: animaciones (arma: reposo, caminar, disparo, recarga, cambio; enemigos: reposo, caminar, ataque; el Husk ademas: preparacion, embestida, frenada).
+- `assets/models/*.aeanim`: animaciones (arma: reposo, caminar, disparo, recarga, cambio; enemigos: reposo, caminar, ataque; el Husk y los toros ademas: preparacion, embestida, frenada; el minotauro suma pisoton y rugido).
 - `assets/tutorials/*.aetut`: guion del tutorial (pasos, textos, objetivos, enemigos).
 - `assets/fonts/*.aefont`: tipografias.
 
@@ -66,20 +69,45 @@ Wii: copia la carpeta `apps/` del artefacto a la SD.
 |---|---|---|---|---|
 | Mover | Nunchuk | stick izq. | stick tactil izq. | WASD |
 | Apuntar | puntero IR / cruceta | stick der. | arrastrar a la derecha | IJKL / flechas |
-| Disparar | B | ZR / R | FUEGO | F / Enter |
+| Disparar / golpear (puños) | B | ZR / R | FUEGO | F / Enter |
 | Saltar | A | B / A | SALTO | Espacio |
 | Dash | Z | ZL / B | DASH | E |
-| Golpe al suelo (aire) / deslizar | C | Y / L | BAJA | C |
+| Golpe al suelo (aire) / deslizar (dura ~1 s, se recupera) | C | Y / L | BAJA | C |
 | Cambiar arma | + | X / Y | ARMA | Q |
-| Recargar | - | A / X | RECARGA | R |
+| Recargar / agarrar y lanzar (puños) | - | A / X | RECARGA | R |
 | Omitir tutorial | + y - a la vez | + y - a la vez / Z | OMITIR | P |
 | Detalle - / + | 1 (cicla, solo con Nunchuk) | cruceta izq. / der. | DET - / DET + (arriba a la derecha) | [ / ] |
 | Caracteres <-> graficos | 2 (solo con Nunchuk) | cruceta arriba | LETRAS / GRAFICOS (arriba a la derecha) | G |
 | Salir | HOME | HOME / START | atras | X |
 
 El primer mapa es el **tutorial**: te enseña cada control mientras lo usas (el control
-se resalta y la barra avanza al hacerlo), luego las armas y los enemigos. Al terminar
-empiezan las oleadas. En terminal, `--tutorial 0` lo salta.
+se resalta y la barra avanza al hacerlo), luego las armas, los puños y las **tres rondas**
+de muñecos de trapo. Al terminar pasas al **nivel 1 de la campaña** (*La Plaza*), llevandote
+el arma y las balas que tengas. En terminal, `--tutorial 0` salta el tutorial y deja la arena de
+oleadas infinitas; `--map maps/plaza.aemap` abre la campaña directamente.
+
+Campaña (nivel 1):
+
+- Recorrido lineal: calle, plaza del mercado, callejon, patio de la iglesia, corrales y el **ruedo**.
+- Cada zona de combate **cierra las rejas** a tu espalda y las abre al vencer todas las oleadas.
+- **Toros**: el novillo es pequeño y veloz, el toro pesado. Embisten de lejos (esquiva con dash o
+  lateral, como a un toro) y dan cornadas si los tienes encima.
+- **Puntos de control** (campana): al morir vuelves al ultimo, con el combate reiniciado.
+- **Jefe minotauro**: puñetazos, embestida y un **pisoton con onda de choque** (salta, usa dash o
+  ponte tras un pilar). Al 50% de vida ruge, se enfurece e invoca novillos.
+- Pisar la salida con todos los combates hechos muestra el resultado del nivel.
+
+Municion y puños:
+
+- Las armas **no tienen balas infinitas**: cada una lleva cargador y repuesto (con tope).
+  Recargar gasta repuesto; sin repuesto no hay recarga.
+- Algunos enemigos **sueltan paquetes de balas** al morir (mas probable cuanto menos te quede);
+  acercate y se recogen solos. Si la reserva de esa arma esta llena, el paquete se queda en el suelo.
+- Sin ninguna bala, disparar cambia solo a los **puños**: golpean (alterna mano) y con
+  `Recargar` **agarran** al enemigo que tienes delante. Sujeto no puede atacar y los golpes hacen mas
+  dano; `Recargar` otra vez lo **lanza** (daña al chocar con paredes y otros enemigos). Un enemigo
+  aturdido (lanzado o estrellado) recibe el doble.
+- El deslizamiento dura poco (barra DESL): se vacia y hay que soltar el boton para volver a usarlo.
 
 Imagen (detalle y modo grafico):
 

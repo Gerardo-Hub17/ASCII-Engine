@@ -152,7 +152,7 @@ void Navigation::flood(int sx, int sz) {
             const float cost = top.first + (k < 4 ? 1.0f : 1.4142f);
             const int index = nz * width_ + nx;
 
-            if (cost < field_[index]) {
+            if (cost < field_[index] && cost <= horizon_) {
                 field_[index] = cost;
                 open.push(Item(cost, index));
             }

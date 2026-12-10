@@ -21,7 +21,11 @@ enum class GoalKind {
     Fire,
     Reload,
     Swap,
-    Kill       // bajas desde que empezo el paso
+    Kill,      // bajas desde que empezo el paso
+    Punch,     // golpes de puño que conectan
+    Grab,      // enemigos agarrados
+    Throw,     // enemigos lanzados
+    Pickup     // paquetes de balas recogidos
 };
 
 struct TutorialSpawn {
@@ -41,7 +45,10 @@ struct TutorialStep {
     std::vector<TutorialSpawn> spawns;
     std::string weapon;                // fuerza esta arma al empezar
     bool heal = false;
-    bool refill = false;
+    bool refill = false;               // cargadores y reserva al maximo
+    bool ammoEmpty = false;            // deja todas las armas sin una bala
+    bool keep = false;                 // no retira a los enemigos del paso anterior
+    std::string banner;                // cartel grande al empezar el paso
 };
 
 struct TutorialScript {

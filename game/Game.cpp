@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cctype>
 #include <cstdio>
 
 #include "renderer/Utf8.hpp"
@@ -63,6 +64,29 @@ Pixel rgb(int r, int g, int b) {
     return {static_cast<uint8_t>(r), static_cast<uint8_t>(g), static_cast<uint8_t>(b)};
 }
 
+// Nubes: una tabla periodica que se calcula una sola vez y se mira con la direccion del rayo.
+const std::vector<float>& cloudTable() {
+    static const std::vector<float> table = [] {
+        const int n = 128;
+        std::vector<float> t(static_cast<size_t>(n) * n);
+
+        for (int y = 0; y < n; ++y) {
+            for (int x = 0; x < n; ++x) {
+                const float u = x * 6.2831853f / n, v = y * 6.2831853f / n;
+                const float a = std::sin(u * 2 + std::sin(v * 3) * 1.2f) * std::sin(v * 2 + std::cos(u * 3) * 1.1f);
+                const float b = std::sin(u * 5 + v * 4 + std::sin(u * 2)) * 0.5f;
+                const float c = std::sin(u * 9 - v * 7 + 1.3f) * 0.25f;
+                const float f = a * 0.55f + b * 0.3f + c * 0.15f;
+                t[static_cast<size_t>(y) * n + x] = std::max(0.0f, std::min(1.0f, (f - 0.12f) / 0.5f));
+            }
+        }
+
+        return t;
+    }();
+
+    return table;
+}
+
 const char* styleRank(float s, Pixel& color) {
     if (s >= 330) { color = rgb(255, 60, 60);   return "SSS"; }
     if (s >= 250) { color = rgb(255, 110, 40);  return "SS"; }
@@ -113,7 +137,13 @@ std::vector<std::string> wrap(const std::string& text, int width) {
 
 // ---------------------------------------------------------------- inicio
 
-void Game::start(const Level* level, const ControlLabels& labels, bool withTutorial) {
+void Game::start(const Level* level, const ControlLabels& labels, bool withTutorial,
+                 const Carry* carry) {
+    Carry kept;
+
+    if (carry)
+        kept = *carry;
+
     *this = Game{};
     level_ = level;
     labels_ = labels;
@@ -121,15 +151,56 @@ void Game::start(const Level* level, const ControlLabels& labels, bool withTutor
     yaw_ = level->spawnYaw;
     fov_ = BASE_FOV;
 
-    for (const WeaponType& w : level->weapons)
-        ammo_.push_back(w.magazine);
+    for (const WeaponType& w : level->weapons) {
+        ammo_.push_back(w.fists ? 0 : w.magazine);
+        reserve_.push_back(w.reserveStart);
+    }
+
+    // Lo que traes del nivel anterior: arma en mano y balas (nunca menos que el inicio).
+    if (kept.valid) {
+        for (size_t i = 0; i < ammo_.size(); ++i) {
+            const WeaponType& w = level->weapons[i];
+
+            if (w.fists)
+                continue;
+
+            if (i < kept.ammo.size())
+                ammo_[i] = std::max(0, std::min(w.magazine, kept.ammo[i]));
+
+            if (i < kept.reserve.size())
+                reserve_[i] = std::max(w.reserveStart, std::min(w.reserveMax, kept.reserve[i]));
+        }
+
+        if (kept.weapon >= 0 && kept.weapon < static_cast<int>(level->weapons.size()))
+            weapon_ = pendingWeapon_ = kept.weapon;
+    }
 
     // Las particulas usan la fuente del material "blood", si existe.
     int m = level->findMaterial("blood");
     particleTag_ = m >= 0 ? level->materials[m].surface.tag : 0;
 
     tutorialActive_ = withTutorial && level->hasTutorial;
-    wave_ = tutorialActive_ ? 0 : 1;
+    wave_ = (tutorialActive_ || level->campaign()) ? 0 : 1;
+
+    // Solidos del mapa + puertas cerradas (cambian durante la partida).
+    solids_ = level->solids;
+    baseSolids_ = solids_.size();
+    enc_.assign(level->encounters.size(), EncounterState{});
+
+    for (size_t i = 0; i < enc_.size(); ++i) {
+        int top = 1;
+
+        for (const EncounterFoe& f : level->encounters[i].foes)
+            top = std::max(top, f.wave);
+
+        enc_[i].waves = top;
+    }
+
+    gateClosed_.assign(level->gates.size(), 0);
+    ammoTaken_.assign(level->ammoPacks.size(), 0);
+    respawnPosition_ = level->spawn;
+    respawnYaw_ = level->spawnYaw;
+    rebuildSolids();
 
     poseWeapon(0.0f);
 
@@ -142,13 +213,83 @@ void Game::start(const Level* level, const ControlLabels& labels, bool withTutor
     }
 
     nav_.build(level->solids, widest + 0.08f, 1.15f, tallest);
+    nav_.setHorizon(120.0f);
+
+    // Paquetes de balas colocados en el mapa (no caducan).
+    if (!tutorialActive_) {
+        for (size_t k = 0; k < level->ammoPacks.size(); ++k) {
+            const StaticAmmo& a = level->ammoPacks[k];
+            const WeaponType& w = level->weapons[a.weapon];
+            Pickup p;
+            p.position = a.position;
+            p.weapon = a.weapon;
+            p.amount = std::max(1, w.pack);
+            p.life = -1.0f;
+            p.age = 1.0f;
+            p.fixedId = static_cast<int>(k);
+            pickups_.push_back(p);
+        }
+    }
 
     if (tutorialActive_) {
         beginStep();
+    } else if (level->campaign()) {
+        showBanner(level->title.empty() ? "NIVEL" : level->title, 3.2f);
+        sound2d(Sfx::Bell, 0.8f);
     } else {
         spawnWave();
         showBanner("OLEADA 1", 2.0f);
     }
+}
+
+Carry Game::carry() const {
+    Carry c;
+    c.valid = level_ != nullptr;
+    c.weapon = weapon_;
+    c.ammo = ammo_;
+    c.reserve = reserve_;
+    return c;
+}
+
+int Game::encountersDone() const {
+    int n = 0;
+
+    for (const EncounterState& e : enc_)
+        n += e.done ? 1 : 0;
+
+    return n;
+}
+
+bool Game::gateClosed(int gate) const {
+    return gate >= 0 && gate < static_cast<int>(gateClosed_.size()) && gateClosed_[gate] != 0;
+}
+
+bool Game::bossAlive() const {
+    for (const Enemy& e : enemies_)
+        if (level_->enemyTypes[e.type].boss && e.health > 0)
+            return true;
+
+    return false;
+}
+
+float Game::bossHealth() const {
+    for (const Enemy& e : enemies_)
+        if (level_->enemyTypes[e.type].boss && e.health > 0)
+            return clampf(e.health / std::max(0.001f, e.maxHealth), 0.0f, 1.0f);
+
+    return 0.0f;
+}
+
+int Game::debugEnemyEncounter(int enemy) const {
+    if (enemy < 0 || enemy >= static_cast<int>(enemies_.size()))
+        return -2;
+
+    return enemies_[enemy].encounter;
+}
+
+void Game::debugHurtEnemy(int enemy, float amount) {
+    if (enemy >= 0 && enemy < static_cast<int>(enemies_.size()))
+        enemies_[enemy].health -= amount;
 }
 
 void Game::sound(Sfx id, const Vector3& at, float volume, float pitch) {
@@ -186,6 +327,16 @@ float Game::musicIntensity() const {
 
     if (tutorialActive_)
         return 0.3f + 0.1f * (stepDone_ >= 0 ? 1.0f : 0.0f);
+
+    if (levelDone_)
+        return 0.35f;
+
+    if (activeEncounter_ >= 0) {
+        if (bossAlive())
+            return 1.0f;
+
+        return std::min(1.0f, 0.7f + style_ / 260.0f);
+    }
 
     if (enemies_.empty())
         return 0.3f;
@@ -235,6 +386,15 @@ Vector3 Game::muzzleView() const {
 void Game::showBanner(const std::string& text, float seconds) {
     bannerText_ = text;
     banner_ = seconds;
+}
+
+std::vector<Vector3> Game::pickupPositions() const {
+    std::vector<Vector3> out;
+
+    for (const Pickup& p : pickups_)
+        out.push_back(p.position);
+
+    return out;
 }
 
 std::vector<Vector3> Game::enemyPositions() const {
@@ -368,7 +528,21 @@ void Game::poseWeapon(float dt) {
         blend = 0.1f;
         break;
     case WeaponState::Ready:
-        if (w.clipFire >= 0 && fireTime_ < anim.clipDuration(w.clipFire, 0.3f)) {
+        if (w.fists) {
+            // Puños: golpe (izquierda o derecha), agarre, sujetar y lanzar.
+            if (fistClip_ >= 0 && fistTime_ < anim.clipDuration(fistClip_, 0.3f)) {
+                clip = fistClip_;
+                t = fistTime_;
+                blend = 0.03f;
+            } else if (heldId_ >= 0 && w.clipHold >= 0) {
+                clip = w.clipHold;
+                t = time_;
+                blend = 0.08f;
+            } else if (speedFx_ > 0.25f && grounded_ && !sliding_) {
+                clip = w.clipWalk;
+                t = bob_ / (2.0f * PI) * anim.clipDuration(clip, 0.6f);
+            }
+        } else if (w.clipFire >= 0 && fireTime_ < anim.clipDuration(w.clipFire, 0.3f)) {
             clip = w.clipFire;
             t = fireTime_;
             blend = 0.03f;
@@ -394,7 +568,7 @@ bool Game::moveBox(Vector3& p, const Vector3& delta, float radius, float height,
 
     for (int s = 0; s < steps; ++s) {
         p.x += d.x;
-        for (const Box& b : level_->solids) {
+        for (const Box& b : solids_) {
             if (!overlaps(p, radius, height, b))
                 continue;
             p.x = d.x > 0 ? b.min.x - radius : b.max.x + radius;
@@ -402,7 +576,7 @@ bool Game::moveBox(Vector3& p, const Vector3& delta, float radius, float height,
         }
 
         p.z += d.z;
-        for (const Box& b : level_->solids) {
+        for (const Box& b : solids_) {
             if (!overlaps(p, radius, height, b))
                 continue;
             p.z = d.z > 0 ? b.min.z - radius : b.max.z + radius;
@@ -410,7 +584,7 @@ bool Game::moveBox(Vector3& p, const Vector3& delta, float radius, float height,
         }
 
         p.y += d.y;
-        for (const Box& b : level_->solids) {
+        for (const Box& b : solids_) {
             if (!overlaps(p, radius, height, b))
                 continue;
             const float before = p.y - d.y;
@@ -476,8 +650,28 @@ void Game::movePlayer(const InputState& input, float dt) {
         sound2d(Sfx::Dash, 0.6f, 0.7f);
     }
 
+    // El deslizamiento se agota (1.1 s) y se recupera despacio; si se vacia hay que
+    // esperar a tener un poco de nuevo antes de volver a deslizar.
     bool wasSliding = sliding_;
-    sliding_ = input.slide && grounded_;
+    sliding_ = input.slide && grounded_ && !slideLocked_;
+
+    if (sliding_) {
+        slideEnergy_ -= dt / 1.1f;
+
+        if (slideEnergy_ <= 0) {
+            slideEnergy_ = 0;
+            slideLocked_ = true;
+            sliding_ = false;
+            sound2d(Sfx::Empty, 0.5f, 1.4f);
+            dust(position_, 6, 2.5f);
+        }
+    } else {
+        slideEnergy_ = std::min(1.0f, slideEnergy_ + dt / 2.4f);
+
+        // Hay que soltar el boton para volver a deslizar (no se puede mantener sin fin).
+        if (slideLocked_ && slideEnergy_ >= 0.35f && !input.slide)
+            slideLocked_ = false;
+    }
 
     if (sliding_ && !wasSliding) {
         ++stats_.slides;
@@ -684,7 +878,7 @@ void Game::fire() {
                        up * ((randomUnit() * 2 - 1) * w.spread)).normalized();
         float wallDistance = 80.0f;
 
-        for (const Box& b : level_->solids) {
+        for (const Box& b : solids_) {
             float t = rayBox(origin, dir, b);
             if (t >= 0 && t < wallDistance)
                 wallDistance = t;
@@ -721,7 +915,7 @@ void Game::fire() {
             }
 
             hitMarker_ = 0.14f;
-            burst(hit, {1.0f, 0.04f, 0.02f}, 6, 4.0f, 0.1f);
+            burst(hit, level_->enemyTypes[victim->type].gore, 6, 4.0f, 0.1f);
 
             if (pellet == 0)
                 addLight(hit - dir * 0.3f, {1.0f, 0.15f, 0.08f}, 4.5f, 0.12f);
@@ -743,6 +937,38 @@ void Game::fire() {
     }
 }
 
+Game::Enemy* Game::findEnemy(int id) {
+    for (Enemy& e : enemies_)
+        if (e.id == id)
+            return &e;
+
+    return nullptr;
+}
+
+bool Game::wallBetween(const Vector3& from, const Vector3& to) const {
+    Vector3 d = to - from;
+    const float length = d.length();
+
+    if (length < 0.001f)
+        return false;
+
+    d = d * (1.0f / length);
+
+    for (const Box& b : solids_) {
+        const float t = rayBox(from, d, b);
+
+        if (t >= 0 && t < length)
+            return true;
+    }
+
+    return false;
+}
+
+void Game::showNotice(const std::string& text, float seconds) {
+    noticeText_ = text;
+    notice_ = seconds;
+}
+
 void Game::updateWeapon(const InputState& input, float dt) {
     const int count = static_cast<int>(level_->weapons.size());
     const WeaponType& w = level_->weapons[weapon_];
@@ -750,13 +976,22 @@ void Game::updateWeapon(const InputState& input, float dt) {
 
     cooldown_ = std::max(0.0f, cooldown_ - dt);
     fireTime_ += dt;
+    fistTime_ += dt;
     muzzle_ = std::max(0.0f, muzzle_ - dt);
     hitMarker_ = std::max(0.0f, hitMarker_ - dt);
 
     bool swapPressed = input.swap && !previous_.swap;
     bool reloadPressed = input.reload && !previous_.reload;
 
-    if (swapPressed && count > 1 &&
+    // El golpe conecta un instante despues de lanzarlo.
+    if (punchDelay_ >= 0) {
+        punchDelay_ -= dt;
+
+        if (punchDelay_ < 0)
+            resolvePunch();
+    }
+
+    if (swapPressed && count > 1 && heldId_ < 0 &&
         (weaponState_ == WeaponState::Ready || weaponState_ == WeaponState::Reloading)) {
         pendingWeapon_ = (weapon_ + 1) % count;
         weaponState_ = WeaponState::SwapOut;
@@ -766,14 +1001,33 @@ void Game::updateWeapon(const InputState& input, float dt) {
 
     switch (weaponState_) {
     case WeaponState::Ready:
-        if (reloadPressed && ammo_[weapon_] < w.magazine) {
+        if (w.fists) {
+            updateFists(input, reloadPressed, dt);
+        } else if (reloadPressed && ammo_[weapon_] < w.magazine && reserve_[weapon_] > 0) {
             startReload();
+        } else if (reloadPressed && reserve_[weapon_] <= 0 && ammo_[weapon_] < w.magazine) {
+            sound2d(Sfx::Empty, 0.6f);
+            showNotice("SIN BALAS DE REPUESTO");
         } else if (input.fire && cooldown_ <= 0) {
             if (ammo_[weapon_] > 0) {
                 fire();
-            } else {
+            } else if (reserve_[weapon_] > 0) {
                 sound2d(Sfx::Empty);
                 startReload();
+            } else {
+                // Sin una sola bala: clic y, si hay puños, se cambia solo a ellos.
+                sound2d(Sfx::Empty);
+                cooldown_ = 0.3f;
+                showNotice("SIN BALAS - PUÑOS");
+
+                for (int i = 0; i < count; ++i)
+                    if (level_->weapons[i].fists) {
+                        pendingWeapon_ = i;
+                        weaponState_ = WeaponState::SwapOut;
+                        weaponTime_ = 0;
+                        sound2d(Sfx::SwapOut);
+                        break;
+                    }
             }
         }
         break;
@@ -802,7 +1056,10 @@ void Game::updateWeapon(const InputState& input, float dt) {
         }
 
         if (weaponTime_ >= w.reload) {
-            ammo_[weapon_] = w.magazine;
+            // Solo se carga lo que hay de repuesto.
+            const int load = std::min(w.magazine - ammo_[weapon_], reserve_[weapon_]);
+            ammo_[weapon_] += load;
+            reserve_[weapon_] -= load;
             weaponState_ = WeaponState::Ready;
             sound2d(Sfx::ReloadClose);
             ++stats_.reloads;
@@ -820,6 +1077,7 @@ void Game::updateWeapon(const InputState& input, float dt) {
             weapon_ = pendingWeapon_;
             weaponState_ = WeaponState::SwapIn;
             weaponTime_ = 0;
+            fistTime_ = 9;
             sound2d(Sfx::SwapIn);
             ++stats_.swaps;
             kickPitch_ += 0.01f;
@@ -834,6 +1092,365 @@ void Game::updateWeapon(const InputState& input, float dt) {
             weaponState_ = WeaponState::Ready;
         break;
     }
+    }
+}
+
+// --------------------------------------------------------------- puños
+
+void Game::updateFists(const InputState& input, bool grabPressed, float dt) {
+    (void)dt;
+
+    if (heldId_ >= 0) {
+        Enemy* held = findEnemy(heldId_);
+
+        if (!held || held->health <= 0 || held->state != EnemyState::Held) {
+            heldId_ = -1;
+            return;
+        }
+
+        holdTime_ += dt;
+
+        if (grabPressed && cooldown_ <= 0)
+            throwHeld();
+        else if (input.fire && cooldown_ <= 0)
+            punch(true);
+        else if (holdTime_ > 4.5f && !tutorialActive_) {
+            showNotice("SE SUELTA");
+            releaseHeld(true);
+        }
+
+        return;
+    }
+
+    if (grabPressed && cooldown_ <= 0)
+        tryGrab();
+    else if (input.fire && cooldown_ <= 0)
+        punch(false);
+}
+
+void Game::punch(bool onHeld) {
+    const WeaponType& w = level_->weapons[weapon_];
+    punchHand_ ^= 1;
+    fistClip_ = punchHand_ ? w.clipFire2 : w.clipFire;
+
+    if (fistClip_ < 0)
+        fistClip_ = w.clipFire;
+
+    fistTime_ = 0;
+    fireTime_ = 9;
+    cooldown_ = onHeld ? 0.27f : 0.34f;
+    punchDelay_ = 0.1f;
+    punchOnHeld_ = onHeld;
+    ++stats_.punches;
+    sound2d(Sfx::Punch, 0.9f, 0.92f + randomUnit() * 0.16f);
+    kickPitch_ += 0.012f;
+}
+
+void Game::resolvePunch() {
+    const WeaponType& w = level_->weapons[weapon_];
+    const Vector3 origin = eyePosition();
+    const Vector3 aim = forward();
+    Enemy* target = nullptr;
+    float best = w.reach + 0.5f;
+
+    if (punchOnHeld_) {
+        target = findEnemy(heldId_);
+    } else {
+        for (Enemy& e : enemies_) {
+            if (e.health <= 0 || e.state == EnemyState::Held)
+                continue;
+
+            const EnemyType& et = level_->enemyTypes[e.type];
+            // Un margen generoso: los puños son de corto alcance y no deben fallar de rozar.
+            const float pad = 0.3f;
+            Box b{e.position - Vector3(et.radius + pad, 0, et.radius + pad),
+                  e.position + Vector3(et.radius + pad, et.height, et.radius + pad)};
+            const float t = rayBox(origin, aim, b);
+
+            if (t >= 0 && t < best) {
+                best = t;
+                target = &e;
+            }
+        }
+
+        if (target && wallBetween(origin, target->position + Vector3(0, 1.0f, 0)))
+            target = nullptr;
+    }
+
+    if (!target) {
+        // Al aire o contra la pared.
+        float wall = w.reach;
+
+        for (const Box& b : solids_) {
+            const float t = rayBox(origin, aim, b);
+
+            if (t >= 0 && t < wall)
+                wall = t;
+        }
+
+        if (wall < w.reach) {
+            const Vector3 at = origin + aim * wall;
+            burst(at, {1.0f, 0.8f, 0.4f}, 5, 2.5f, 0.05f);
+            dust(at - aim * 0.2f, 3, 1.5f);
+            sound(Sfx::Hit, at, 0.5f, 0.7f);
+            shake_ = std::max(shake_, 0.08f);
+        }
+
+        return;
+    }
+
+    const EnemyType& et = level_->enemyTypes[target->type];
+    const bool stunned = target->state == EnemyState::Recover && target->hitDone;
+    const float damage = w.damage * (stunned ? 2.0f : 1.0f) * (punchOnHeld_ ? 1.25f : 1.0f);
+    const Vector3 flat = Vector3(aim.x, 0, aim.z).normalized();
+    const Vector3 at = target->position + Vector3(0, et.height * 0.62f, 0);
+
+    target->health -= damage;
+    target->flash = 0.12f;
+    target->alert = true;
+
+    if (!punchOnHeld_)
+        target->knock += flat * w.knock;
+
+    ++stats_.punchHits;
+    hitMarker_ = 0.16f;
+    hitStop_ = stunned ? 0.09f : 0.055f;
+    shake_ = std::max(shake_, stunned ? 0.35f : 0.2f);
+    style_ = std::min(400.0f, style_ + (stunned ? 20.0f : 8.0f));
+    sound(Sfx::PunchHit, at, 1.0f, 0.9f + randomUnit() * 0.2f);
+    sound2d(Sfx::HitMarker, 0.6f);
+    burst(at, et.gore, stunned ? 22 : 12, 4.5f, 0.1f);
+    addLight(at - aim * 0.3f, {1.0f, 0.5f, 0.25f}, 5.0f, 0.12f);
+
+    if (stunned)
+        showNotice("GOLPE DE GRACIA", 1.0f);
+}
+
+void Game::tryGrab() {
+    const WeaponType& w = level_->weapons[weapon_];
+    const Vector3 origin = eyePosition();
+    const Vector3 aim = forward();
+    Enemy* target = nullptr;
+    float best = w.reach + 0.8f;
+
+    for (Enemy& e : enemies_) {
+        const EnemyType& et = level_->enemyTypes[e.type];
+
+        if (e.health <= 0 || !et.grabbable || e.state == EnemyState::Held ||
+            e.state == EnemyState::Charge)
+            continue;
+
+        const float pad = 0.45f;
+        Box b{e.position - Vector3(et.radius + pad, 0, et.radius + pad),
+              e.position + Vector3(et.radius + pad, et.height, et.radius + pad)};
+        const float t = rayBox(origin, aim, b);
+
+        if (t >= 0 && t < best && !wallBetween(origin, e.position + Vector3(0, 1.0f, 0))) {
+            best = t;
+            target = &e;
+        }
+    }
+
+    fistClip_ = w.clipGrab;
+    fistTime_ = 0;
+    fireTime_ = 9;
+
+    if (!target) {
+        cooldown_ = 0.45f;      // manotazo al aire
+        sound2d(Sfx::Punch, 0.5f, 0.7f);
+        return;
+    }
+
+    heldId_ = target->id;
+    holdTime_ = 0;
+    target->state = EnemyState::Held;
+    target->stateTime = 0;
+    target->thrown = false;
+    target->cooldown = 0.5f;
+    cooldown_ = 0.3f;
+    ++stats_.grabs;
+    style_ = std::min(400.0f, style_ + 15.0f);
+    sound(Sfx::Grab, target->position, 1.0f);
+    shake_ = std::max(shake_, 0.12f);
+    showNotice("AGARRADO", 1.0f);
+}
+
+void Game::throwHeld() {
+    Enemy* e = findEnemy(heldId_);
+    const WeaponType& w = level_->weapons[weapon_];
+    heldId_ = -1;
+
+    fistClip_ = w.clipThrow;
+    fistTime_ = 0;
+    fireTime_ = 9;
+    cooldown_ = 0.45f;
+
+    if (!e)
+        return;
+
+    const Vector3 aim = forward();
+    const Vector3 flat = Vector3(aim.x, 0, aim.z).normalized();
+    e->state = EnemyState::Recover;
+    e->stateTime = 0;
+    e->hitDone = true;           // aturdido al caer
+    e->thrown = true;
+    e->thrownTime = 0;
+    e->knock = flat * 24.0f;
+    e->fall = 3.0f + std::max(-0.3f, aim.y) * 14.0f;
+    e->onGround = false;
+    e->yaw = std::atan2(flat.x, flat.z);   // sale de espaldas, volando
+    ++stats_.throws;
+    style_ = std::min(400.0f, style_ + 20.0f);
+    sound2d(Sfx::Throw, 1.0f);
+    shake_ = std::max(shake_, 0.2f);
+    kickPitch_ += 0.03f;
+}
+
+void Game::releaseHeld(bool stun) {
+    Enemy* e = findEnemy(heldId_);
+    heldId_ = -1;
+
+    if (!e)
+        return;
+
+    e->state = stun ? EnemyState::Recover : EnemyState::Chase;
+    e->stateTime = 0;
+    e->hitDone = stun;
+    e->thrown = false;
+    e->cooldown = 0.8f;
+}
+
+// ---------------------------------------------------------- municion
+
+void Game::dropAmmo(const Vector3& at, int weapon, bool permanent) {
+    if (weapon < 0 || weapon >= static_cast<int>(level_->weapons.size()))
+        return;
+
+    const WeaponType& w = level_->weapons[weapon];
+
+    if (w.pack <= 0)
+        return;
+
+    Pickup p;
+    p.position = at + Vector3(0, 0.5f, 0);
+    p.velocity = {(randomUnit() - 0.5f) * 3.0f, 4.0f + randomUnit() * 1.5f, (randomUnit() - 0.5f) * 3.0f};
+    p.weapon = weapon;
+    p.amount = w.pack;
+    p.life = permanent ? -1.0f : 25.0f;
+
+    if (pickups_.size() < 24)
+        pickups_.push_back(p);
+}
+
+// Algunos enemigos sueltan balas; si te quedas corto, casi siempre.
+void Game::maybeDrop(const Enemy& e) {
+    const EnemyType& type = level_->enemyTypes[e.type];
+    int best = -1;
+    float lowest = 2.0f;
+    int total = 0;
+
+    for (size_t i = 0; i < level_->weapons.size(); ++i) {
+        const WeaponType& w = level_->weapons[i];
+
+        if (w.fists || w.pack <= 0)
+            continue;
+
+        const float ratio = static_cast<float>(ammo_[i] + reserve_[i]) /
+                            static_cast<float>(w.magazine + w.reserveMax);
+        total += ammo_[i] + reserve_[i];
+
+        if (ratio < lowest) {
+            lowest = ratio;
+            best = static_cast<int>(i);
+        }
+    }
+
+    // El paso del tutorial que enseña a recoger balas siempre suelta un paquete.
+    const bool forced = tutorialActive_ && pickups_.empty() &&
+                        level_->tutorial.steps[tutorialStep_].goal == GoalKind::Pickup;
+
+    if (best < 0)
+        return;
+
+    if (forced) {
+        dropAmmo(e.position, best);
+        return;
+    }
+
+    if (lowest > 0.85f)
+        return;
+
+    float chance = type.drop;
+
+    if (lowest < 0.3f)
+        chance = std::max(chance, 0.8f);
+
+    if (total == 0)
+        chance = 1.0f;
+
+    if (randomUnit() < chance)
+        dropAmmo(e.position, best);
+}
+
+void Game::updatePickups(float dt) {
+    for (size_t i = 0; i < pickups_.size();) {
+        Pickup& p = pickups_[i];
+        p.age += dt;
+
+        if (p.life >= 0)
+            p.life -= dt;
+
+        // Cae al suelo y rebota un poco.
+        p.velocity.y -= 18.0f * dt;
+        Vector3 delta = p.velocity * dt;
+        const Vector3 before = p.position;
+        const bool ground = moveBox(p.position, delta - Vector3(0, 0.5f, 0), 0.18f, 0.35f, nullptr, nullptr);
+        (void)before;
+
+        if (ground) {
+            p.position.y += 0.0f;
+            p.velocity.x *= std::exp(-dt * 6.0f);
+            p.velocity.z *= std::exp(-dt * 6.0f);
+            p.velocity.y = p.velocity.y < -3.0f ? -p.velocity.y * 0.35f : 0.0f;
+        }
+
+        // Si estas cerca, el paquete vuela hacia ti.
+        Vector3 to = position_ + Vector3(0, 0.9f, 0) - p.position;
+        const float distance = to.length();
+
+        if (distance < 4.0f && p.age > 0.5f) {
+            const Vector3 pull = to.normalized() * (10.0f * (1.0f - distance / 5.0f) + 2.0f);
+            p.position += pull * dt;
+        }
+
+        const WeaponType& w = level_->weapons[p.weapon];
+        bool taken = false;
+
+        if (distance < 1.25f && p.age > 0.35f) {
+            const int room = w.reserveMax - reserve_[p.weapon];
+
+            if (room > 0) {
+                const int add = std::min(room, p.amount);
+                reserve_[p.weapon] += add;
+                ++stats_.pickups;
+                taken = true;
+                sound2d(Sfx::Pickup, 0.9f);
+                addLight(p.position, {1.0f, 0.85f, 0.3f}, 4.0f, 0.2f);
+                burst(p.position, {1.0f, 0.85f, 0.3f}, 8, 2.5f, 0.06f);
+                showNotice("+" + std::to_string(add) + " BALAS " + w.name, 1.4f);
+            } else if (p.age < 0.6f || fmodf(time_, 2.0f) < dt) {
+                showNotice("RESERVA LLENA: " + w.name, 0.8f);
+            }
+        }
+
+        if (taken && p.fixedId >= 0 && p.fixedId < static_cast<int>(ammoTaken_.size()))
+            ammoTaken_[p.fixedId] = 1;
+
+        if (taken || (p.life >= 0 && p.life <= 0)) {
+            pickups_.erase(pickups_.begin() + i);
+        } else {
+            ++i;
+        }
     }
 }
 
@@ -875,11 +1492,15 @@ void Game::updateCamera(const InputState& input, float dt) {
 
 // ------------------------------------------------------------ enemigos
 
-void Game::spawnEnemy(int type, const Vector3& at, bool alert) {
+void Game::spawnEnemy(int type, const Vector3& at, bool alert, int encounter) {
     Enemy e;
+    e.encounter = encounter;
+    e.id = nextEnemyId_++;
     e.type = type;
     e.position = at;
+    e.hopRest = level_->enemyTypes[type].hopTime;
     e.health = level_->enemyTypes[type].health;
+    e.maxHealth = e.health;
     e.alert = alert;
     e.idleDelay = 0.7f + randomUnit() * 0.8f;
     e.yaw = std::atan2(-(position_.x - at.x), -(position_.z - at.z));
@@ -928,6 +1549,32 @@ int Game::debugEnemyState(int enemy) const {
     return static_cast<int>(enemies_[enemy].state);
 }
 
+float Game::debugEnemyHealth(int enemy) const {
+    if (enemy < 0 || enemy >= static_cast<int>(enemies_.size()))
+        return -1.0f;
+
+    return enemies_[enemy].health;
+}
+
+Vector3 Game::debugEnemyPosition(int enemy) const {
+    if (enemy < 0 || enemy >= static_cast<int>(enemies_.size()))
+        return {};
+
+    return enemies_[enemy].position;
+}
+
+void Game::debugSetAmmo(int weapon, int magazine, int reserve) {
+    if (weapon < 0 || weapon >= static_cast<int>(ammo_.size()))
+        return;
+
+    ammo_[weapon] = magazine;
+    reserve_[weapon] = reserve;
+}
+
+void Game::debugDropAmmo(int weapon, const Vector3& at) {
+    dropAmmo(at, weapon, false);
+}
+
 void Game::spawnWave() {
     int copies = std::min(3, 1 + (std::max(1, wave_) - 1) / 2);
 
@@ -936,8 +1583,374 @@ void Game::spawnWave() {
             spawnEnemy(s.type, s.position + Vector3(c * 1.2f, 0, c * 0.9f), wave_ > 1);
 }
 
+// ------------------------------------------------------------ campaña
+
+namespace {
+
+// ¿Esta el jugador dentro de la zona? (en vertical se tolera un poco)
+bool insideArea(const Box& b, const Vector3& p) {
+    return p.x >= b.min.x && p.x <= b.max.x && p.z >= b.min.z && p.z <= b.max.z &&
+           p.y >= b.min.y - 1.0f && p.y <= b.max.y + 0.5f;
+}
+
+}
+
+// Las puertas son funcion de los encuentros: cerradas de inicio, cerradas mientras dura
+// el combate que las bloquea y abiertas cuando ese combate termina.
+void Game::rebuildSolids() {
+    for (size_t g = 0; g < level_->gates.size(); ++g) {
+        bool closed = level_->gates[g].startClosed;
+
+        for (size_t i = 0; i < level_->encounters.size() && i < enc_.size(); ++i) {
+            const Encounter& e = level_->encounters[i];
+            const bool listed = std::find(e.lock.begin(), e.lock.end(), static_cast<int>(g)) != e.lock.end();
+            const bool opens = std::find(e.open.begin(), e.open.end(), static_cast<int>(g)) != e.open.end();
+
+            if (enc_[i].done) {
+                if (listed || opens)
+                    closed = false;
+            } else if (enc_[i].started && listed) {
+                closed = true;
+            }
+        }
+
+        gateClosed_[g] = closed ? 1 : 0;
+    }
+
+    solids_.resize(baseSolids_);
+
+    for (size_t g = 0; g < level_->gates.size(); ++g)
+        if (gateClosed_[g])
+            solids_.push_back(level_->gates[g].box);
+}
+
+void Game::spawnEncounterWave(int index) {
+    const Encounter& e = level_->encounters[index];
+
+    for (const EncounterFoe& f : e.foes)
+        if (f.wave == enc_[index].wave)
+            spawnEnemy(f.type, f.position, true, index);
+}
+
+void Game::startEncounter(int index) {
+    const Encounter& e = level_->encounters[index];
+    EncounterState& st = enc_[index];
+
+    st.started = true;
+    st.wave = 1;
+    st.delay = 0;
+    activeEncounter_ = index;
+    rebuildSolids();
+
+    if (!e.lock.empty())
+        sound2d(Sfx::Gate, 0.9f);
+
+    showBanner(e.banner.empty() ? (e.boss ? "EL JEFE" : "COMBATE") : e.banner, 2.4f);
+    sound2d(Sfx::Wave, 0.8f);
+    spawnEncounterWave(index);
+
+    if (e.boss)
+        sound2d(Sfx::Roar, 0.7f, 0.8f);
+}
+
+void Game::finishEncounter(int index) {
+    const Encounter& e = level_->encounters[index];
+    EncounterState& st = enc_[index];
+
+    st.done = true;
+    activeEncounter_ = -1;
+    rebuildSolids();
+
+    if (!e.lock.empty() || !e.open.empty())
+        sound2d(Sfx::Gate, 0.9f);
+
+    showBanner(e.boss ? "JEFE DERROTADO" : "ZONA LIMPIA", 2.6f);
+    sound2d(e.boss ? Sfx::Fanfare : Sfx::Ding, 0.9f);
+    health_ = std::min(100.0f, health_ + (e.boss ? 100.0f : 30.0f));
+
+    // Premio: un paquete de la municion que mas falta, en el centro de la zona.
+    int best = -1;
+    float lowest = 2.0f;
+
+    for (size_t i = 0; i < level_->weapons.size(); ++i) {
+        const WeaponType& w = level_->weapons[i];
+
+        if (w.fists || w.pack <= 0)
+            continue;
+
+        const float ratio = static_cast<float>(ammo_[i] + reserve_[i]) /
+                            static_cast<float>(w.magazine + w.reserveMax);
+
+        if (ratio < lowest) {
+            lowest = ratio;
+            best = static_cast<int>(i);
+        }
+    }
+
+    if (best >= 0 && lowest < 0.9f && !e.boss) {
+        const Vector3 center((e.area.min.x + e.area.max.x) * 0.5f, e.area.min.y + 0.5f,
+                             (e.area.min.z + e.area.max.z) * 0.5f);
+        dropAmmo(center, best, true);
+    }
+}
+
+void Game::updateCampaign(float dt) {
+    // Refuerzos pedidos durante el bucle de enemigos (el vector no se puede tocar ahi).
+    if (!pending_.empty()) {
+        std::vector<PendingSpawn> now;
+        now.swap(pending_);
+
+        for (const PendingSpawn& p : now)
+            spawnEnemy(p.type, p.at, p.alert, p.encounter);
+    }
+
+    if (handoff_ >= 0) {
+        handoff_ -= dt;
+
+        if (handoff_ < 0) {
+            handoff_ = -1;
+            levelRequest_ = level_->next;
+        }
+    }
+
+    if (tutorialActive_ || !level_->campaign())
+        return;
+
+    levelTime_ += dt;
+
+    // Puntos de control: se activan al pasar cerca, solo hacia delante.
+    if (activeEncounter_ < 0) {
+        for (size_t i = 0; i < level_->checkpoints.size(); ++i) {
+            if (static_cast<int>(i) <= checkpoint_)
+                continue;
+
+            const Checkpoint& c = level_->checkpoints[i];
+            const Vector3 d = position_ - c.position;
+
+            if (Vector3(d.x, 0, d.z).length() < 3.2f && std::fabs(d.y) < 3.0f) {
+                checkpoint_ = static_cast<int>(i);
+                respawnPosition_ = c.position;
+                respawnYaw_ = c.yaw;
+                health_ = std::max(health_, 70.0f);
+                showNotice("PUNTO DE CONTROL", 2.0f);
+                sound2d(Sfx::Bell, 0.9f);
+                addLight(c.position + Vector3(0, 1.5f, 0), {1.0f, 0.85f, 0.4f}, 8.0f, 0.5f);
+                burst(c.position + Vector3(0, 1.0f, 0), {1.0f, 0.85f, 0.4f}, 20, 3.0f, 0.07f);
+            }
+        }
+    }
+
+    // Entrar en una zona de combate la activa.
+    if (activeEncounter_ < 0) {
+        for (size_t i = 0; i < enc_.size(); ++i) {
+            if (!enc_[i].started && !enc_[i].done &&
+                insideArea(level_->encounters[i].area, position_)) {
+                startEncounter(static_cast<int>(i));
+                break;
+            }
+        }
+    }
+
+    // Oleadas del encuentro en curso.
+    if (activeEncounter_ >= 0) {
+        EncounterState& st = enc_[activeEncounter_];
+        int alive = 0;
+
+        for (const Enemy& e : enemies_)
+            if (e.encounter == activeEncounter_ && e.health > 0)
+                ++alive;
+
+        for (const PendingSpawn& p : pending_)
+            if (p.encounter == activeEncounter_)
+                ++alive;
+
+        if (alive == 0) {
+            if (st.wave < st.waves) {
+                st.delay += dt;
+
+                if (st.delay > 1.8f) {
+                    st.delay = 0;
+                    ++st.wave;
+                    spawnEncounterWave(activeEncounter_);
+                    sound2d(Sfx::Wave);
+                    showBanner("OLEADA " + std::to_string(st.wave) + "/" + std::to_string(st.waves), 1.8f);
+                }
+            } else {
+                finishEncounter(activeEncounter_);
+            }
+        }
+    }
+
+    // Salida del nivel: solo cuando no queda ningun combate pendiente.
+    if (level_->hasExit && !levelDone_ && encountersDone() == encounterCount() &&
+        insideArea(level_->exitArea, position_)) {
+        levelDone_ = true;
+        levelDoneTime_ = 0;
+        sound2d(Sfx::Fanfare, 0.9f);
+    }
+
+    if (levelDone_) {
+        levelDoneTime_ += dt;
+
+        if (levelDoneTime_ > 8.0f && !level_->next.empty() && levelRequest_.empty())
+            levelRequest_ = level_->next;
+    }
+}
+
+// Despues de morir se vuelve al ultimo punto de control con los combates reiniciados.
+void Game::respawn() {
+    position_ = respawnPosition_;
+    yaw_ = respawnYaw_;
+    pitch_ = 0;
+    velocity_ = {};
+    health_ = 100;
+    stamina_ = 3;
+    slideEnergy_ = 1.0f;
+    slideLocked_ = false;
+    sliding_ = false;
+    slamming_ = false;
+    dashTimer_ = 0;
+    wallTimer_ = 0;
+    kickPitch_ = landDip_ = roll_ = 0;
+    style_ = 0;
+    hurt_ = 0;
+    shake_ = 0;
+    deathPlayed_ = false;
+    weaponState_ = WeaponState::Ready;
+    pendingWeapon_ = weapon_;
+    weaponTime_ = 0;
+    punchDelay_ = -1;
+    heldId_ = -1;
+    hitStop_ = 0;
+
+    enemies_.clear();
+    waves_.clear();
+    pending_.clear();
+    particles_.clear();
+    lights_.clear();
+    activeEncounter_ = -1;
+
+    // Los combates sin terminar empiezan de cero; los terminados siguen abiertos.
+    for (EncounterState& e : enc_) {
+        if (!e.done) {
+            e.started = false;
+            e.wave = 0;
+            e.delay = 0;
+        }
+    }
+
+    rebuildSolids();
+
+    // No se vuelve con las manos vacias.
+    for (size_t i = 0; i < ammo_.size(); ++i) {
+        const WeaponType& w = level_->weapons[i];
+
+        if (w.fists)
+            continue;
+
+        ammo_[i] = std::max(ammo_[i], w.magazine);
+        reserve_[i] = std::max(reserve_[i], w.reserveStart);
+    }
+
+    pickups_.erase(std::remove_if(pickups_.begin(), pickups_.end(),
+                                  [](const Pickup& p) { return p.life >= 0; }),
+                   pickups_.end());
+
+    ++deaths_;
+    showBanner("OTRA VEZ", 1.6f);
+    sound2d(Sfx::Bell, 0.6f);
+    poseWeapon(0.0f);
+}
+
+// Decide el siguiente ataque del jefe: puñetazo de cerca, onda de choque o embestida.
+void Game::bossStrike(Enemy& e, const EnemyType& type, float distance) {
+    Vector3 aim(position_.x - e.position.x, 0, position_.z - e.position.z);
+    aim = aim.length() > 0.001f ? aim.normalized() : Vector3(0, 0, -1);
+
+    if (distance < type.range) {
+        e.state = EnemyState::Attack;
+        e.stateTime = 0;
+        e.hitDone = false;
+        sound(Sfx::EnemyAttack, e.position, 1.2f, 0.7f);
+        return;
+    }
+
+    if (type.clipSlam >= 0 && distance > 4.5f && randomUnit() < (e.enraged ? 0.55f : 0.4f)) {
+        e.state = EnemyState::Slam;
+        e.stateTime = 0;
+        e.hitDone = false;
+        sound(Sfx::EnemyWindup, e.position, 1.2f, 0.6f);
+        return;
+    }
+
+    if (distance < type.trigger) {
+        e.state = EnemyState::Windup;
+        e.stateTime = 0;
+        e.hitDone = false;
+        e.dir = aim;
+        sound(Sfx::EnemyWindup, e.position, 1.2f, 0.7f);
+    }
+}
+
+// Onda de choque: un anillo que avanza por el suelo. Se esquiva saltando, con dash
+// o poniendo una pared (pilar) por medio.
+void Game::updateShockwaves(float dt) {
+    for (size_t i = 0; i < waves_.size();) {
+        Shockwave& w = waves_[i];
+        w.radius += w.speed * dt;
+
+        // Anillo de polvo y chispas.
+        const int count = std::min(48, 10 + static_cast<int>(w.radius * 3.0f));
+        const float offset = randomUnit() * 6.2831853f;
+
+        for (int k = 0; k < count; ++k) {
+            const float a = offset + k * 6.2831853f / count;
+            const Vector3 at = w.center + Vector3(std::cos(a) * w.radius, 0.15f, std::sin(a) * w.radius);
+            emit(at, {0, 1.4f + randomUnit(), 0}, {0.85f, 0.7f, 0.5f}, 0.28f, 0.09f, 2.0f);
+        }
+
+        if (!w.hit) {
+            const Vector3 d = position_ - w.center;
+            const float flat = Vector3(d.x, 0, d.z).length();
+            const Vector3 from = w.center + Vector3(0, 0.6f, 0);
+            const bool airborne = position_.y > w.y + 0.55f;
+
+            if (std::fabs(flat - w.radius) < 1.2f && !airborne &&
+                !wallBetween(from, position_ + Vector3(0, 0.6f, 0))) {
+                w.hit = true;
+
+                if (dashTimer_ > 0) {
+                    style_ = std::min(400.0f, style_ + 45.0f);
+                    sound(Sfx::Dodge, position_);
+                } else {
+                    health_ -= w.damage;
+                    hurt_ = 0.5f;
+                    shake_ = std::max(shake_, 0.5f);
+                    style_ *= 0.5f;
+                    const Vector3 out = flat > 0.01f ? Vector3(d.x, 0, d.z) * (1.0f / flat) : Vector3(0, 0, 1);
+                    velocity_.x += out.x * 11.0f;
+                    velocity_.z += out.z * 11.0f;
+                    velocity_.y = std::max(velocity_.y, 6.0f);
+                    addLight(position_ + Vector3(0, 1.0f, 0), {1.0f, 0.4f, 0.1f}, 6.0f, 0.2f);
+                    burst(position_ + Vector3(0, 1.0f, 0), {0.95f, 0.02f, 0.02f}, 14, 4.0f, 0.12f);
+                    sound(Sfx::PlayerHurt, position_);
+                }
+            }
+        }
+
+        if (w.radius >= w.maxRadius)
+            waves_.erase(waves_.begin() + i);
+        else
+            ++i;
+    }
+}
+
 void Game::updateEnemies(float dt) {
-    nav_.update(position_, dt);
+    // Sin enemigos no se gasta tiempo en el mapa de navegacion (niveles largos).
+    if (enemies_.empty())
+        nav_.invalidate();
+    else
+        nav_.update(position_, dt);
 
     for (size_t i = 0; i < enemies_.size(); ++i) {
         Enemy& e = enemies_[i];
@@ -946,6 +1959,37 @@ void Game::updateEnemies(float dt) {
 
         e.flash = std::max(0.0f, e.flash - dt);
         e.cooldown = std::max(0.0f, e.cooldown - dt);
+
+        // El jefe es demasiado pesado para que lo empujen los disparos.
+        if (type.boss)
+            e.knock = {};
+
+        const float rage = e.enraged ? 1.3f : 1.0f;
+
+        // Agarrado: se queda delante del jugador, de cara a el, sin poder hacer nada.
+        if (e.state == EnemyState::Held) {
+            e.stateTime += dt;
+            Vector3 flatAim(-std::sin(yaw_), 0, -std::cos(yaw_));
+            float reach = 1.55f;
+
+            for (const Box& b : solids_) {
+                const float t = rayBox(position_ + Vector3(0, 1.0f, 0), flatAim, b);
+
+                if (t >= 0 && t < reach + 0.6f)
+                    reach = std::max(0.7f, t - 0.6f);
+            }
+
+            e.position = position_ + flatAim * reach +
+                         Vector3(0, 0.35f + clampf(pitch_, -0.6f, 0.6f) * 0.5f, 0);
+            e.yaw = std::atan2(flatAim.x, flatAim.z);
+            e.fall = 0;
+            e.knock = {};
+            e.onGround = false;
+
+            const int heldClip = type.clipHeld >= 0 ? type.clipHeld : type.clipIdle;
+            poseEnemy(e, dt, heldClip, e.stateTime, 0.08f);
+            continue;
+        }
 
         Vector3 to = position_ - e.position;
         Vector3 flat(to.x, 0, to.z);
@@ -969,10 +2013,47 @@ void Game::updateEnemies(float dt) {
             break;
 
         case EnemyState::Chase: {
-            const bool close = distance <= (type.charger ? 2.0f : type.range * 0.85f);
+            // Un cargador con clip de ataque (toro, jefe) pelea de cerca en vez de embestir.
+            const bool hybrid = type.charger && type.clipAttack >= 0;
+            const bool close = distance <= (type.charger && !hybrid ? 2.0f : type.range * 0.85f);
             const bool inSight = nav_.clear(e.position, position_);
 
-            if (!close) {
+            // Segunda fase del jefe: ruge, se enfurece e invoca refuerzos.
+            if (type.boss && !e.roared && type.clipRoar >= 0 && e.health <= e.maxHealth * type.phase2) {
+                e.roared = true;
+                e.state = EnemyState::Roar;
+                e.stateTime = 0;
+                e.hitDone = false;
+                sound(Sfx::Roar, e.position, 1.2f);
+                break;
+            }
+
+            if (type.hopper) {
+                // Se agacha, salta hacia ti y vuelve a agacharse: saltos cortos y torpes.
+                e.hopClock += dt;
+
+                if (e.onGround) {
+                    if (!inSight)
+                        face = nav_.steer(e.position);
+
+                    if (!close && e.hopClock >= e.hopRest) {
+                        Vector3 dir = nav_.steer(e.position);
+
+                        if (e.detour > 0) {
+                            e.detour -= dt;
+                            dir = (dir + e.dir * 1.3f).normalized();
+                        }
+
+                        e.dir = dir;
+                        e.fall = type.hopPower;
+                        e.onGround = false;
+                        sound(Sfx::Hop, e.position, 0.8f, 0.85f + randomUnit() * 0.3f);
+                    }
+                } else {
+                    move = e.dir * type.speed;
+                    turnRate = 1.5f;
+                }
+            } else if (!close) {
                 // Sigue la ruta del mapa de navegacion en vez de ir en linea recta.
                 Vector3 dir = nav_.steer(e.position);
 
@@ -982,19 +2063,23 @@ void Game::updateEnemies(float dt) {
                     dir = (dir + e.dir * 1.3f).normalized();
                 }
 
-                move = dir * type.speed;
+                move = dir * (type.speed * rage);
                 if (!inSight)
                     face = dir;
             }
 
             if (inSight && e.cooldown <= 0 && std::fabs(to.y) < 1.8f) {
-                if (type.charger && distance < type.trigger) {
-                    e.state = EnemyState::Windup;
-                    e.stateTime = 0;
-                    e.hitDone = false;
-                    e.dir = aim;
-                    sound(Sfx::EnemyWindup, e.position);
-                } else if (!type.charger && distance < type.range) {
+                if (type.boss) {
+                    bossStrike(e, type, distance);
+                } else if (type.charger && !(hybrid && distance < type.range)) {
+                    if (distance < type.trigger) {
+                        e.state = EnemyState::Windup;
+                        e.stateTime = 0;
+                        e.hitDone = false;
+                        e.dir = aim;
+                        sound(Sfx::EnemyWindup, e.position);
+                    }
+                } else if (distance < type.range) {
                     e.state = EnemyState::Attack;
                     e.stateTime = 0;
                     e.hitDone = false;
@@ -1035,7 +2120,7 @@ void Game::updateEnemies(float dt) {
 
         case EnemyState::Charge: {
             e.stateTime += dt;
-            const float speed = type.chargeSpeed * std::min(1.0f, 0.45f + e.stateTime / 0.14f);
+            const float speed = type.chargeSpeed * rage * std::min(1.0f, 0.45f + e.stateTime / 0.14f);
             move = e.dir * speed;
             e.chargeLeft -= speed * dt;
             turnRate = 0.0f;
@@ -1110,6 +2195,13 @@ void Game::updateEnemies(float dt) {
             if (!e.hitDone && phase >= type.hit) {
                 e.hitDone = true;
 
+                // El cabezazo: se lanza hacia delante con un saltito.
+                if (type.hopper && e.onGround) {
+                    e.fall = 3.5f;
+                    e.onGround = false;
+                    e.knock += aim * 5.0f;
+                }
+
                 if (distance < type.range + 0.5f && std::fabs(to.y) < 1.9f && dashTimer_ <= 0) {
                     health_ -= type.damage * (tutorialActive_ ? 0.35f : 1.0f);
                     hurt_ = 0.35f;
@@ -1132,6 +2224,80 @@ void Game::updateEnemies(float dt) {
             }
             break;
         }
+
+        case EnemyState::Slam: {
+            // Salta y cae de golpe: al aterrizar sale una onda de choque por el suelo.
+            e.stateTime += dt;
+            const float duration = anim.clipDuration(type.clipSlam, 1.3f);
+            const float phase = e.stateTime / duration;
+            turnRate = phase < type.hit ? 5.0f : 0.0f;
+
+            if (!e.hitDone && phase >= type.hit) {
+                e.hitDone = true;
+
+                Shockwave w;
+                w.center = e.position;
+                w.y = e.position.y;
+                w.radius = 1.0f;
+                w.speed = 13.0f * rage;
+                w.maxRadius = type.slamRadius;
+                w.damage = type.slamDamage;
+                waves_.push_back(w);
+
+                sound(Sfx::Shockwave, e.position, 1.3f);
+                addLight(e.position + Vector3(0, 0.6f, 0), {1.0f, 0.75f, 0.35f}, 12.0f, 0.4f);
+                dust(e.position, 22, 6.0f);
+                burst(e.position + Vector3(0, 0.2f, 0), {0.9f, 0.75f, 0.5f}, 14, 5.0f, 0.12f);
+
+                if ((position_ - e.position).length() < 24.0f)
+                    shake_ = std::max(shake_, 0.55f);
+            }
+
+            if (e.stateTime >= duration) {
+                e.state = EnemyState::Chase;
+                e.stateTime = 0;
+                e.hitDone = false;
+                e.cooldown = (e.enraged ? 0.5f : 1.0f) + randomUnit() * 0.6f;
+            }
+            break;
+        }
+
+        case EnemyState::Roar: {
+            // Rugido de furia: a mitad del grito llegan los refuerzos.
+            e.stateTime += dt;
+            const float duration = anim.clipDuration(type.clipRoar, 1.7f);
+            turnRate = 3.0f;
+
+            if (!e.hitDone && e.stateTime >= duration * 0.4f) {
+                e.hitDone = true;
+                shake_ = std::max(shake_, 0.5f);
+                dust(e.position, 24, 5.0f);
+                addLight(e.position + Vector3(0, 1.8f, 0), {1.0f, 0.3f, 0.1f}, 14.0f, 0.5f);
+
+                const int summonType = level_->findEnemyType(type.summon);
+
+                for (int k = 0; summonType >= 0 && k < type.summonCount; ++k) {
+                    const float angle = (k + 0.5f) * 2.0f * PI / type.summonCount + e.yaw;
+                    PendingSpawn p;
+                    p.type = summonType;
+                    p.at = e.position + Vector3(std::cos(angle) * 5.5f, 0.0f, std::sin(angle) * 5.5f);
+                    p.encounter = e.encounter;
+                    pending_.push_back(p);
+                }
+            }
+
+            if (e.stateTime >= duration) {
+                e.state = EnemyState::Chase;
+                e.stateTime = 0;
+                e.hitDone = false;
+                e.enraged = true;
+                e.cooldown = 0.5f;
+            }
+            break;
+        }
+
+        case EnemyState::Held:
+            break;      // se trata al principio del bucle
         }
 
         if (turnRate > 0 && face.length() > 0.001f) {
@@ -1154,19 +2320,81 @@ void Game::updateEnemies(float dt) {
         }
 
         move += e.knock;
-        e.knock = e.knock * std::exp(-dt * 6.0f);
+        e.knock = e.knock * std::exp(-dt * (e.thrown && !e.onGround ? 0.5f : 6.0f));
 
         e.fall -= 23.0f * dt;
         Vector3 wall;
         const Vector3 before = e.position;
+        const bool wasOnGround = e.onGround;
         bool ground = moveBox(e.position, Vector3(move.x, e.fall, move.z) * dt,
                               type.radius, type.height, &wall, nullptr);
         const float moved = Vector3(e.position.x - before.x, 0, e.position.z - before.z).length();
         const bool charging = e.state == EnemyState::Charge;
 
-        // Salta escalones bajos al toparse con ellos (no durante la embestida).
+        // Salta escalones bajos al toparse con ellos (no durante la embestida, ni los muñecos).
         if (ground)
-            e.fall = (wall.length() > 0 && !charging) ? 7.5f : 0.0f;
+            e.fall = (wall.length() > 0 && !charging && !type.hopper && !e.thrown) ? 7.5f : 0.0f;
+
+        e.onGround = ground;
+
+        // Aterrizaje de un salto: polvo, golpe sordo y a agacharse de nuevo.
+        if (ground && !wasOnGround && e.thrownTime <= 0.0f) {
+            e.hopClock = 0;
+            e.hopRest = type.hopTime * (0.8f + randomUnit() * 0.6f);
+
+            if (type.hopper && (position_ - e.position).length() < 16.0f) {
+                dust(e.position, 3, 1.6f);
+                sound(Sfx::Hop, e.position, 0.55f, 0.6f);
+            }
+        }
+
+        // Lanzado por el jugador: golpea paredes y otros enemigos al volar.
+        if (e.thrown) {
+            e.thrownTime += dt;
+            const float speed = Vector3(e.knock.x, 0, e.knock.z).length();
+            bool impact = false;
+
+            if (wall.length() > 0 && speed > 4.0f && e.thrownTime > 0.04f) {
+                impact = true;
+                e.health -= 2.0f;
+            }
+
+            for (Enemy& other : enemies_) {
+                if (&other == &e || other.health <= 0 || other.state == EnemyState::Held)
+                    continue;
+
+                const EnemyType& ot = level_->enemyTypes[other.type];
+                Vector3 gap = other.position - e.position;
+
+                if (std::fabs(gap.y) < 1.4f && Vector3(gap.x, 0, gap.z).length() < type.radius + ot.radius + 0.15f) {
+                    impact = true;
+                    other.health -= 2.0f;
+                    other.flash = 0.15f;
+                    other.alert = true;
+                    other.knock += Vector3(e.knock.x, 0, e.knock.z) * 0.35f;
+                    e.health -= 1.0f;
+                    burst(other.position + Vector3(0, 1.0f, 0), ot.gore, 16, 4.5f, 0.1f);
+                }
+            }
+
+            if (impact) {
+                e.knock = {};
+                e.flash = 0.15f;
+                e.thrown = false;
+                e.thrownTime = 0;
+                style_ = std::min(400.0f, style_ + 25.0f);
+                shake_ = std::max(shake_, 0.35f);
+                hitStop_ = 0.06f;
+                sound(Sfx::Crash, e.position, 0.9f, 1.2f);
+                burst(e.position + Vector3(0, 1.0f, 0), type.gore, 20, 5.0f, 0.12f);
+                dust(e.position, 8, 3.0f);
+            } else if (ground && e.thrownTime > 0.12f) {
+                e.thrown = false;
+                e.thrownTime = 0;
+                sound(Sfx::Slam, e.position, 0.7f);
+                dust(e.position, 8, 3.0f);
+            }
+        }
 
         // Estrellarse contra una pared en plena embestida.
         if (charging && wall.length() > 0 && e.stateTime > 0.08f &&
@@ -1233,8 +2461,22 @@ void Game::updateEnemies(float dt) {
             clipTime = e.stateTime;
             blend = crashed ? 0.02f : 0.08f;
             break;
+        case EnemyState::Slam:
+            clip = type.clipSlam;
+            clipTime = e.stateTime;
+            blend = 0.1f;
+            break;
+        case EnemyState::Roar:
+            clip = type.clipRoar;
+            clipTime = e.stateTime;
+            blend = 0.12f;
+            break;
         default:
-            if (moving && e.state == EnemyState::Chase) {
+            if (type.hopper && e.state == EnemyState::Chase) {
+                clip = type.clipWalk;
+                clipTime = e.hopClock;
+                blend = 0.06f;
+            } else if (moving && e.state == EnemyState::Chase) {
                 clip = type.clipWalk;
                 e.walkTime += dt * clampf(horizontal / std::max(0.1f, type.speed), 0.4f, 1.6f);
                 clipTime = e.walkTime;
@@ -1243,13 +2485,14 @@ void Game::updateEnemies(float dt) {
         }
 
         // Pasos pesados: un golpe sordo cada vez que apoya un pie.
-        if (moving && e.state == EnemyState::Chase) {
+        if (moving && e.state == EnemyState::Chase && !type.hopper) {
             const float cycle = anim.clipDuration(type.clipWalk, 0.6f);
             const float before = std::fmod(e.walkTime - dt, cycle * 0.5f);
             const float after = std::fmod(e.walkTime, cycle * 0.5f);
 
             if (after < before && (position_ - e.position).length() < 18.0f)
-                sound(type.charger ? Sfx::StepLight : Sfx::StepHeavy, e.position);
+                sound(type.charger && !type.boss ? Sfx::StepLight : Sfx::StepHeavy, e.position,
+                      type.boss ? 1.3f : 1.0f, type.boss ? 0.7f : 1.0f);
         }
 
         poseEnemy(e, dt, clip, clipTime, blend);
@@ -1266,10 +2509,26 @@ void Game::updateEnemies(float dt) {
         const EnemyType& type = level_->enemyTypes[e.type];
         Vector3 center = e.position + Vector3(0, 1.0f, 0);
 
-        burst(center, {0.95f, 0.02f, 0.02f}, 60, 6.5f, 0.17f);
+        burst(center, type.gore, 60, 6.5f, 0.17f);
         addLight(center, {1.0f, 0.25f, 0.1f}, 8.0f, 0.35f);
         ++stats_.kills;
         sound(Sfx::Kill, center);
+
+        if (e.id == heldId_)
+            heldId_ = -1;
+
+        if (type.boss) {
+            burst(center + Vector3(0, 0.6f, 0), type.gore, 160, 9.0f, 0.2f);
+            addLight(center, {1.0f, 0.5f, 0.2f}, 16.0f, 0.7f);
+            shake_ = std::max(shake_, 0.8f);
+            hitStop_ = 0.15f;
+            sound(Sfx::Roar, center, 1.3f, 0.6f);
+            waves_.clear();
+            dropAmmo(e.position, 0, false);
+            dropAmmo(e.position + Vector3(1.0f, 0, 0), 1, false);
+        }
+
+        maybeDrop(e);
         style_ = std::min(400.0f, style_ + type.score * (grounded_ ? 1.0f : 1.6f));
 
         // La sangre cura: premio por pelear de cerca.
@@ -1314,6 +2573,11 @@ void Game::updateEffects(float dt) {
         frameLights_.push_back({f.position, f.color * flicker, f.radius * (0.9f + 0.1f * flicker),
                                 1.0f, 1.0f});
     }
+
+    // Los paquetes de balas brillan un poco para encontrarlos.
+    for (size_t i = 0; i < pickups_.size() && i < 4; ++i)
+        frameLights_.push_back({pickups_[i].position + Vector3(0, 0.3f, 0), {1.0f, 0.8f, 0.35f}, 3.2f,
+                                1.0f, 1.0f});
 }
 
 // ------------------------------------------------------------ tutorial
@@ -1339,6 +2603,10 @@ float Game::stepProgress(const TutorialStep& s) const {
     case GoalKind::Reload:   have = static_cast<float>(stats_.reloads - stepStart_.reloads); break;
     case GoalKind::Swap:     have = static_cast<float>(stats_.swaps - stepStart_.swaps); break;
     case GoalKind::Kill:     have = static_cast<float>(stats_.kills - stepStart_.kills); break;
+    case GoalKind::Punch:    have = static_cast<float>(stats_.punchHits - stepStart_.punchHits); break;
+    case GoalKind::Grab:     have = static_cast<float>(stats_.grabs - stepStart_.grabs); break;
+    case GoalKind::Throw:    have = static_cast<float>(stats_.throws - stepStart_.throws); break;
+    case GoalKind::Pickup:   have = static_cast<float>(stats_.pickups - stepStart_.pickups); break;
     }
 
     return clampf(have / std::max(0.001f, s.amount), 0.0f, 1.0f);
@@ -1369,13 +2637,34 @@ void Game::beginStep() {
     if (s.heal)
         health_ = 100;
 
-    if (s.refill || s.goal == GoalKind::Fire)
-        for (size_t i = 0; i < ammo_.size(); ++i)
-            ammo_[i] = level_->weapons[i].magazine;
+    // Cada paso empieza sin los enemigos del anterior (salvo que pida conservarlos).
+    if (!s.keep) {
+        enemies_.clear();
+        heldId_ = -1;
+    }
 
-    // Para practicar la recarga el cargador no puede estar lleno.
-    if (s.goal == GoalKind::Reload)
-        ammo_[weapon_] = std::min(ammo_[weapon_], std::max(0, level_->weapons[weapon_].magazine / 3));
+    if (s.refill || s.goal == GoalKind::Fire)
+        for (size_t i = 0; i < ammo_.size(); ++i) {
+            const WeaponType& w = level_->weapons[i];
+            ammo_[i] = w.fists ? 0 : w.magazine;
+            reserve_[i] = std::max(reserve_[i], w.reserveStart);
+        }
+
+    // Para practicar la recarga el cargador no puede estar lleno y tiene que haber repuesto.
+    if (s.goal == GoalKind::Reload) {
+        const WeaponType& w = level_->weapons[weapon_];
+        ammo_[weapon_] = std::min(ammo_[weapon_], std::max(0, w.magazine / 3));
+        reserve_[weapon_] = std::max(reserve_[weapon_], w.magazine);
+    }
+
+    if (s.ammoEmpty)
+        for (size_t i = 0; i < ammo_.size(); ++i)
+            ammo_[i] = reserve_[i] = 0;
+
+    if (!s.banner.empty()) {
+        showBanner(s.banner, 2.2f);
+        sound2d(Sfx::Wave, 0.8f);
+    }
 
     if (!s.weapon.empty()) {
         int w = level_->findWeapon(s.weapon);
@@ -1387,7 +2676,11 @@ void Game::beginStep() {
         }
     }
 
+    // Con 'keep' solo aparecen si ya no queda ninguno.
     for (const TutorialSpawn& sp : s.spawns) {
+        if (s.keep && !enemies_.empty())
+            break;
+
         Vector3 at = sp.position;
         Vector3 d = at - position_;
 
@@ -1410,11 +2703,21 @@ void Game::finishTutorial() {
     waveTimer_ = 0;
     wave_ = 0;
 
-    for (size_t i = 0; i < ammo_.size(); ++i)
-        ammo_[i] = level_->weapons[i].magazine;
+    heldId_ = -1;
+    pickups_.clear();
+
+    for (size_t i = 0; i < ammo_.size(); ++i) {
+        const WeaponType& w = level_->weapons[i];
+        ammo_[i] = w.fists ? 0 : w.magazine;
+        reserve_[i] = w.reserveStart;
+    }
 
     sound2d(Sfx::Wave, 0.9f);
     showBanner("TUTORIAL COMPLETO", 3.0f);
+
+    // Con un nivel siguiente (la campaña), se pasa a el tras el aviso.
+    if (!level_->next.empty())
+        handoff_ = 3.2f;
 }
 
 void Game::skipTutorial() {
@@ -1459,6 +2762,7 @@ std::string Game::expand(const std::string& text) const {
         {"{move}", ActionId::Move}, {"{look}", ActionId::Look}, {"{fire}", ActionId::Fire},
         {"{jump}", ActionId::Jump}, {"{dash}", ActionId::Dash}, {"{slide}", ActionId::Slide},
         {"{swap}", ActionId::Swap}, {"{reload}", ActionId::Reload}, {"{skip}", ActionId::None},
+        {"{grab}", ActionId::Reload},
     };
 
     std::string out = text;
@@ -1481,7 +2785,15 @@ void Game::update(const InputState& input, float dt) {
         return;
 
     dt = std::max(0.0f, std::min(dt, 0.05f));
+
+    // Al conectar un golpe el tiempo se frena un instante.
+    if (hitStop_ > 0) {
+        hitStop_ = std::max(0.0f, hitStop_ - dt);
+        dt *= 0.1f;
+    }
+
     time_ += dt;
+    notice_ = std::max(0.0f, notice_ - dt);
     hurt_ = std::max(0.0f, hurt_ - dt);
     shake_ = std::max(0.0f, shake_ - dt);
     banner_ = std::max(0.0f, banner_ - dt);
@@ -1492,6 +2804,12 @@ void Game::update(const InputState& input, float dt) {
 
         // Un disparo nuevo (no mantenido) reinicia, sin repetir el tutorial.
         if (input.fire && !previous_.fire && hurt_ <= 0) {
+            if (level_->campaign()) {
+                respawn();
+                previous_ = input;
+                return;
+            }
+
             const Level* level = level_;
             ControlLabels labels = labels_;
             start(level, labels, false);
@@ -1508,10 +2826,17 @@ void Game::update(const InputState& input, float dt) {
     movePlayer(input, dt);
     updateWeapon(input, dt);
     updateEnemies(dt);
+    updateShockwaves(dt);
+    updatePickups(dt);
     updateCamera(input, dt);
     updateEffects(dt);
     poseWeapon(dt);
     updateTutorial(dt);
+    updateCampaign(dt);
+
+    // En la pantalla de nivel completado, disparar adelanta el cambio de nivel.
+    if (levelDone_ && levelDoneTime_ > 2.0f && input.fire && !previous_.fire && !level_->next.empty())
+        levelRequest_ = level_->next;
 
     if (tutorialActive_) {
         // En el tutorial no se puede morir y la vida se recupera sola.
@@ -1519,7 +2844,7 @@ void Game::update(const InputState& input, float dt) {
         health_ = std::min(100.0f, health_ + 4.0f * dt);
     }
 
-    if (!tutorialActive_ && enemies_.empty() && !level_->enemies.empty()) {
+    if (!tutorialActive_ && !level_->campaign() && enemies_.empty() && !level_->enemies.empty()) {
         waveTimer_ += dt;
 
         if (waveTimer_ > 2.5f) {
@@ -1572,6 +2897,10 @@ void Game::renderWorld(Framebuffer& fb, float aspect) const {
     Vector3 cy(camera.m[4], camera.m[5], camera.m[6]);
     Vector3 cz(camera.m[8], camera.m[9], camera.m[10]);
 
+    const Vector3 sunN = level_->sunDirection.normalized();
+    const std::vector<float>& clouds = cloudTable();
+    const float drift = time_ * 0.35f;
+
     for (int y = 0; y < fb.height; ++y) {
         float ny = (1.0f - 2.0f * (y + 0.5f) / fb.height) / raster.projection.fy;
 
@@ -1583,12 +2912,43 @@ void Game::renderWorld(Framebuffer& fb, float aspect) const {
                         (level_->skyTop - level_->skyHorizon) * std::sqrt(h);
 
             // Brasas fijas en el cielo.
-            uint32_t k = static_cast<uint32_t>(static_cast<int>(d.x * 90.0f) + 128) * 73856093u ^
-                         static_cast<uint32_t>(static_cast<int>(d.y * 90.0f) + 128) * 19349663u ^
-                         static_cast<uint32_t>(static_cast<int>(d.z * 90.0f) + 128) * 83492791u;
+            if (level_->embers) {
+                uint32_t k = static_cast<uint32_t>(static_cast<int>(d.x * 90.0f) + 128) * 73856093u ^
+                             static_cast<uint32_t>(static_cast<int>(d.y * 90.0f) + 128) * 19349663u ^
+                             static_cast<uint32_t>(static_cast<int>(d.z * 90.0f) + 128) * 83492791u;
 
-            if (((k >> 7) % 211u) == 0 && d.y > 0.05f)
-                c += Vector3(0.75f, 0.4f, 0.2f);
+                if (((k >> 7) % 211u) == 0 && d.y > 0.05f)
+                    c += Vector3(0.75f, 0.4f, 0.2f);
+            }
+
+            // Nubes que se desplazan despacio.
+            if (level_->clouds && d.y > 0.03f) {
+                const float inv = 1.0f / (d.y + 0.2f);
+                const int ix = static_cast<int>(std::floor((d.x * inv + drift * 0.1f) * 26.0f)) & 127;
+                const int iy = static_cast<int>(std::floor(d.z * inv * 26.0f)) & 127;
+                const float density = clouds[static_cast<size_t>(iy) * 128 + ix];
+                const float alpha = density * std::min(1.0f, (d.y - 0.03f) / 0.14f) * 0.92f;
+
+                if (alpha > 0.0f) {
+                    const float shade = 0.80f + 0.2f * (1.0f - density);
+                    const Vector3 cloud(0.97f * shade, 0.96f * shade, 0.94f * shade);
+                    c += (cloud - c) * alpha;
+                }
+            }
+
+            // El sol: un disco y un resplandor a su alrededor.
+            if (level_->sunDisc) {
+                const float sd = Vector3::dot(d, sunN);
+
+                if (sd > 0.93f) {
+                    float glow = (sd - 0.93f) / 0.07f;
+                    glow = glow * glow * glow * glow;
+                    c += Vector3(1.0f, 0.85f, 0.5f) * (glow * 0.55f);
+
+                    if (sd > 0.9985f)
+                        c = Vector3(1.4f, 1.3f, 1.0f);
+                }
+            }
 
             int idx = y * fb.width + x;
             fb.pixels[idx] = {toByte(c.x), toByte(c.y), toByte(c.z)};
@@ -1598,7 +2958,7 @@ void Game::renderWorld(Framebuffer& fb, float aspect) const {
     }
 
     // --- Geometria estatica (luz baked + luces dinamicas) ---
-    for (const BakedTriangle& t : level_->geometry) {
+    auto drawBaked = [&](const BakedTriangle& t) {
         const Material& m = level_->materials[t.material];
         RasterVertex v[3];
         int left = 0, rightSide = 0, above = 0, below = 0, behind = 0;
@@ -1618,7 +2978,7 @@ void Game::renderWorld(Framebuffer& fb, float aspect) const {
         }
 
         if (behind == 3 || left == 3 || rightSide == 3 || above == 3 || below == 3)
-            continue;
+            return;
 
         bool lit = false;
 
@@ -1641,7 +3001,16 @@ void Game::renderWorld(Framebuffer& fb, float aspect) const {
         }
 
         raster.drawTriangle(fb, v[0], v[1], v[2], m.surface, t.axis);
-    }
+    };
+
+    for (const BakedTriangle& t : level_->geometry)
+        drawBaked(t);
+
+    // Rejas cerradas (se dibujan aparte porque se abren y se cierran).
+    for (size_t g = 0; g < level_->gates.size(); ++g)
+        if (gateClosed_[g])
+            for (const BakedTriangle& t : level_->gates[g].triangles)
+                drawBaked(t);
 
     // --- Enemigos ---
     for (const Enemy& e : enemies_) {
@@ -1697,6 +3066,51 @@ void Game::renderWorld(Framebuffer& fb, float aspect) const {
 
                 if (warn > 0)
                     v[i].color += Vector3(warn, warn * 0.15f, warn * 0.05f);
+            }
+
+            raster.drawTriangle(fb, v[0], v[1], v[2], m.surface, 2);
+        }
+    }
+
+    // --- Paquetes de balas ---
+    for (const Pickup& p : pickups_) {
+        const WeaponType& w = level_->weapons[p.weapon];
+
+        if (w.pickupMesh < 0)
+            continue;
+
+        // Parpadean antes de desaparecer.
+        if (p.life >= 0 && p.life < 4.0f && std::fmod(p.life, 0.3f) < 0.12f)
+            continue;
+
+        const Mesh& mesh = level_->meshes[w.pickupMesh];
+        Vector3 center = view.transformPoint(p.position);
+
+        if (center.z > 1.0f || -center.z > raster.fog.end + 4.0f)
+            continue;
+
+        const float bob = 0.12f + std::sin(p.age * 4.0f) * 0.06f;
+        Matrix4 model = Matrix4::translation(p.position + Vector3(0, bob, 0)) *
+                        Matrix4::rotationY(p.age * 2.4f);
+        Matrix4 viewModel = view * model;
+
+        for (const Triangle& t : mesh.triangles) {
+            const Material& m = level_->materials[t.material];
+            RasterVertex v[3];
+            Vector3 w3[3];
+
+            for (int i = 0; i < 3; ++i) {
+                w3[i] = model.transformPoint(t.p[i]);
+                v[i].view = viewModel.transformPoint(t.p[i]);
+                v[i].world = t.p[i];
+            }
+
+            Vector3 n = Vector3::cross(w3[1] - w3[0], w3[2] - w3[0]).normalized();
+
+            for (int i = 0; i < 3; ++i) {
+                Vector3 albedo = m.color.mul(t.color[i]);
+                v[i].color = level_->shade(w3[i], n, albedo, m.emissive) +
+                             dynamicLight(w3[i], n, albedo) + albedo * 0.35f;
             }
 
             raster.drawTriangle(fb, v[0], v[1], v[2], m.surface, 2);
@@ -1891,6 +3305,76 @@ void Game::drawTutorial(CellBuffer& cells, const FontLibrary& fonts) const {
     cells.print(fonts, 0, (cols - textLength(hint)) / 2, y0 + rows, hint, rgb(150, 135, 135));
 }
 
+// Barra del jefe y pantalla de nivel completado.
+void Game::drawCampaignHud(CellBuffer& cells, const FontLibrary& fonts) const {
+    const int cols = cells.cols, rows = cells.rows;
+
+    if (!level_->campaign())
+        return;
+
+    // Barra de vida del jefe, arriba y centrada.
+    for (const Enemy& e : enemies_) {
+        const EnemyType& type = level_->enemyTypes[e.type];
+
+        if (!type.boss || e.health <= 0)
+            continue;
+
+        std::string name = type.name;
+
+        for (char& c : name)
+            c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+
+        const int width = std::min(cols - 12, 52);
+        const int x0 = (cols - width) / 2;
+        const float ratio = clampf(e.health / std::max(0.001f, e.maxHealth), 0.0f, 1.0f);
+        const int filled = static_cast<int>(ratio * width + 0.5f);
+        const int mark = static_cast<int>(type.phase2 * width);
+        const bool rage = e.enraged;
+
+        cells.print(fonts, 0, (cols - textLength(name)) / 2, 3, name,
+                    rage ? rgb(255, 90, 60) : rgb(255, 225, 170));
+
+        for (int i = 0; i < width; ++i) {
+            const bool on = i < filled;
+            Pixel c = on ? (rage ? rgb(255, 70, 40) : rgb(230, 40, 40)) : rgb(80, 40, 40);
+
+            if (!e.roared && i == mark && !on)
+                c = rgb(200, 170, 90);
+
+            cells.put(x0 + i, 4, fonts.textGlyph(0, on ? '#' : (i == mark && !e.roared ? '|' : '.')), c);
+        }
+
+        break;
+    }
+
+    if (!levelDone_)
+        return;
+
+    // Pantalla de resultados.
+    const int w = std::min(cols - 4, 46), h = 12;
+    const int x0 = (cols - w) / 2, y0 = std::max(1, rows / 2 - h / 2 - 1);
+    cells.fillRect(x0, y0, w, h, rgb(24, 14, 6));
+
+    const std::string title = "NIVEL COMPLETADO";
+    cells.print(fonts, 0, (cols - textLength(title)) / 2, y0 + 1, title, rgb(255, 215, 110));
+
+    const int minutes = static_cast<int>(levelTime_) / 60, seconds = static_cast<int>(levelTime_) % 60;
+    char line[64];
+    std::snprintf(line, sizeof(line), "TIEMPO   %d:%02d", minutes, seconds);
+    cells.print(fonts, 0, x0 + 6, y0 + 3, line, rgb(255, 235, 210));
+    std::snprintf(line, sizeof(line), "BAJAS    %d", stats_.kills);
+    cells.print(fonts, 0, x0 + 6, y0 + 4, line, rgb(255, 235, 210));
+    std::snprintf(line, sizeof(line), "MUERTES  %d", deaths_);
+    cells.print(fonts, 0, x0 + 6, y0 + 5, line, rgb(255, 235, 210));
+
+    if (!level_->next.empty()) {
+        if (fmodf(time_, 1.2f) < 0.8f)
+            cells.print(fonts, 0, (cols - 24) / 2, y0 + 8, expand("{fire} PARA CONTINUAR"), rgb(255, 205, 90));
+    } else {
+        cells.print(fonts, 0, (cols - 28) / 2, y0 + 8, "FIN DE LA DEMO - GRACIAS", rgb(255, 205, 90));
+    }
+}
+
 void Game::renderHud(CellBuffer& cells, const FontLibrary& fonts) const {
     if (!level_ || cells.cols < 20 || cells.rows < 10)
         return;
@@ -1992,24 +3476,54 @@ void Game::renderHud(CellBuffer& cells, const FontLibrary& fonts) const {
         }
     }
 
+    // Deslizamiento: se agota al usarlo y se recupera solo.
+    {
+        cells.print(fonts, 0, 2, rows - 1, "DESL", slideLocked_ ? rgb(255, 120, 90) : rgb(255, 255, 255));
+        const int len = 10;
+        const int on = static_cast<int>(slideEnergy_ * len + 0.5f);
+
+        for (int i = 0; i < len; ++i) {
+            const bool lit = i < on;
+            Pixel c = slideLocked_ ? rgb(200, 70, 50) : (lit ? rgb(255, 190, 70) : rgb(90, 75, 55));
+            cells.put(9 + i, rows - 1, fonts.textGlyph(0, lit ? '~' : '.'), c);
+        }
+    }
+
     // Arma y municion.
     const WeaponType& weapon = level_->weapons[weapon_];
     const std::string& name = weapon.name;
-    cells.print(fonts, 0, cols - static_cast<int>(name.size()) - 3, rows - 4,
-                name, rgb(255, 205, 90));
+    cells.print(fonts, 0, cols - textLength(name) - 3, rows - 4, name, rgb(255, 205, 90));
 
-    std::snprintf(line, sizeof(line), "%d/%d", ammo_[weapon_], weapon.magazine);
-    int shown = std::min(weapon.magazine, 12);
-    int ax = cols - 3 - shown;
-    Pixel brass = ammo_[weapon_] > 0 ? rgb(255, 215, 90) : rgb(255, 70, 60);
+    if (weapon.fists) {
+        if (heldId_ >= 0) {
+            const std::string hint = expand("{grab}") + " LANZAR    " + expand("{fire}") + " GOLPEAR";
+            cells.print(fonts, 0, mx - textLength(hint) / 2, my + 3, hint, rgb(255, 225, 120));
+        } else if (fmodf(time_, 2.4f) < 1.2f) {
+            const std::string hint = expand("{fire}") + " GOLPE    " + expand("{grab}") + " AGARRAR";
+            cells.print(fonts, 0, cols - textLength(hint) - 3, rows - 3, hint, rgb(210, 190, 150));
+        } else {
+            cells.print(fonts, 0, cols - 15, rows - 3, "SIN MUNICION", rgb(150, 130, 110));
+        }
+    } else {
+        std::snprintf(line, sizeof(line), "%d/%d", ammo_[weapon_], weapon.magazine);
+        int shown = std::min(weapon.magazine, 12);
+        int ax = cols - 3 - shown;
+        Pixel brass = ammo_[weapon_] > 0 ? rgb(255, 215, 90) : rgb(255, 70, 60);
 
-    for (int i = 0; i < shown; ++i) {
-        bool loaded = i < ammo_[weapon_] * shown / std::max(1, weapon.magazine);
-        cells.put(ax + i, rows - 3, fonts.textGlyph(0, loaded ? '|' : '.'),
-                  loaded ? brass : rgb(95, 80, 60));
+        for (int i = 0; i < shown; ++i) {
+            bool loaded = i < ammo_[weapon_] * shown / std::max(1, weapon.magazine);
+            cells.put(ax + i, rows - 3, fonts.textGlyph(0, loaded ? '|' : '.'),
+                      loaded ? brass : rgb(95, 80, 60));
+        }
+
+        cells.print(fonts, 0, ax - static_cast<int>(std::string(line).size()) - 1, rows - 3, line, brass);
+
+        // Balas de repuesto de esta arma y de las demas.
+        char spare[48];
+        std::snprintf(spare, sizeof(spare), "REPUESTO %d/%d", reserve_[weapon_], weapon.reserveMax);
+        cells.print(fonts, 0, cols - static_cast<int>(std::string(spare).size()) - 3, rows - 2, spare,
+                    reserve_[weapon_] > 0 ? rgb(215, 190, 120) : rgb(255, 90, 70));
     }
-
-    cells.print(fonts, 0, ax - static_cast<int>(std::string(line).size()) - 1, rows - 3, line, brass);
 
     if (weaponState_ == WeaponState::Reloading) {
         float p = clampf(weaponTime_ / weapon.reload, 0.0f, 1.0f);
@@ -2019,15 +3533,34 @@ void Game::renderHud(CellBuffer& cells, const FontLibrary& fonts) const {
         for (int i = 0; i < w; ++i)
             cells.put(mx - w / 2 + i, my + 4, fonts.textGlyph(0, i < static_cast<int>(p * w) ? '#' : '.'),
                       i < static_cast<int>(p * w) ? rgb(70, 200, 255) : rgb(60, 90, 110));
-    } else if (ammo_[weapon_] == 0 && fmodf(time_, 0.6f) < 0.35f) {
-        cells.print(fonts, 0, mx - 6, my + 3, "SIN MUNICION", rgb(255, 80, 60));
+    } else if (!weapon.fists && ammo_[weapon_] == 0 && fmodf(time_, 0.6f) < 0.35f) {
+        if (reserve_[weapon_] > 0)
+            cells.print(fonts, 0, mx - 6, my + 3, expand("RECARGA {reload}"), rgb(255, 200, 80));
+        else
+            cells.print(fonts, 0, mx - 6, my + 3, "SIN MUNICION", rgb(255, 80, 60));
+    }
+
+    // Avisos cortos (balas recogidas, reserva llena...).
+    if (notice_ > 0 && !noticeText_.empty()) {
+        const float a = std::min(1.0f, notice_ * 3.0f);
+        cells.print(fonts, 0, mx - textLength(noticeText_) / 2, my - 4, noticeText_,
+                    rgb(static_cast<int>(255 * a), static_cast<int>(225 * a), static_cast<int>(120 * a)));
     }
 
     // Estado de la partida.
-    if (tutorialActive_)
+    if (tutorialActive_) {
         std::snprintf(line, sizeof(line), "TUTORIAL   BAJAS %d", stats_.kills);
-    else
+    } else if (level_->campaign()) {
+        const std::string title = level_->title.empty() ? "NIVEL" : level_->title;
+
+        if (activeEncounter_ >= 0 && enc_[activeEncounter_].waves > 1)
+            std::snprintf(line, sizeof(line), "%s   OLEADA %d/%d   BAJAS %d", title.c_str(),
+                          enc_[activeEncounter_].wave, enc_[activeEncounter_].waves, stats_.kills);
+        else
+            std::snprintf(line, sizeof(line), "%s   BAJAS %d", title.c_str(), stats_.kills);
+    } else {
         std::snprintf(line, sizeof(line), "OLEADA %d   BAJAS %d", wave_, stats_.kills);
+    }
 
     cells.print(fonts, 0, 2, 1, line, rgb(255, 235, 220));
 
@@ -2040,6 +3573,8 @@ void Game::renderHud(CellBuffer& cells, const FontLibrary& fonts) const {
 
     if (tutorialActive_)
         drawTutorial(cells, fonts);
+    else
+        drawCampaignHud(cells, fonts);
 
     if (banner_ > 0) {
         float alpha = std::min(1.0f, banner_ * 2.0f);

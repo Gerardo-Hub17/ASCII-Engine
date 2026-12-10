@@ -1,6 +1,6 @@
 AEANIM 1
 # Escopeta de dos canones
-muzzle 0 0.04 -0.64
+muzzle 0 0.04 -0.67
 part body 0 0 0
 part barrels 0 0 -0.1
 part forend 0 -0.04 -0.3 parent barrels

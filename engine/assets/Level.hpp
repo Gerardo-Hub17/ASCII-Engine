@@ -85,10 +85,71 @@ struct EnemyType {
     float chargeSpeed = 15.0f;
     float chargeTime = 0.55f; // segundos maximos de embestida
     int clipWindup = -1, clipCharge = -1, clipRecover = -1;
+
+    // style=hop: avanza a saltos (muñeco de trapo) y ataca de cabezazo.
+    bool hopper = false;
+    float hopTime = 0.25f;    // segundos que se agacha en el suelo antes de cada salto
+    float hopPower = 6.0f;    // impulso vertical de cada salto
+    int clipHeld = -1;        // clip mientras el jugador lo tiene agarrado
+
+    // Cargador con ataque cercano: si el jugador esta a `range` usa el clip `attack` (cornada,
+    // hachazo) en vez de preparar la embestida. Solo si el modelo tiene ese clip.
+    // style=boss: jefe. Embiste, golpea, lanza una onda de choque y al bajar de `phase2`
+    // de vida ruge, se enfurece e invoca `summonCount` enemigos de tipo `summon`.
+    bool boss = false;
+    float slamDamage = 28.0f;     // danio de la onda de choque
+    float slamRadius = 15.0f;     // hasta donde llega
+    float phase2 = 0.5f;          // fraccion de vida a la que se enfurece
+    std::string summon;           // tipo que invoca
+    int summonCount = 3;
+    int clipRoar = -1, clipSlam = -1;
+
+    float drop = 0.0f;        // probabilidad de soltar balas al morir (0..1)
+    Vector3 gore{0.95f, 0.02f, 0.02f};   // color de la "sangre" (paja, tela...)
+    bool grabbable = true;    // los puños pueden agarrarlo
 };
 
 struct EnemySpawn {
     int type = 0;
+    Vector3 position;
+};
+
+// --- Campaña: niveles lineales con encuentros, puertas y puntos de control ---
+
+// Caja que se puede cerrar (reja, portón). Cerrada bloquea el paso y se dibuja.
+struct Gate {
+    std::string name;
+    Box box;
+    int material = 0;
+    bool startClosed = false;
+    std::vector<BakedTriangle> triangles;   // se dibuja mientras esta cerrada
+};
+
+struct EncounterFoe {
+    int wave = 1;             // oleada dentro del encuentro (1, 2, 3...)
+    int type = 0;
+    Vector3 position;
+};
+
+// Zona de combate: al entrar el jugador salen los enemigos y se cierran las puertas
+// `lock`; al vencer a todos (todas las oleadas) se abren `lock` y `open`.
+struct Encounter {
+    std::string name;
+    Box area;
+    std::vector<EncounterFoe> foes;
+    std::vector<int> lock;
+    std::vector<int> open;
+    std::string banner;
+    bool boss = false;
+};
+
+struct Checkpoint {
+    Vector3 position;
+    float yaw = 0.0f;
+};
+
+struct StaticAmmo {
+    int weapon = 0;
     Vector3 position;
 };
 
@@ -104,6 +165,19 @@ struct WeaponType {
     int clipIdle = -1, clipWalk = -1, clipFire = -1, clipReload = -1,
         clipSwapIn = -1, clipSwapOut = -1;
     Vector3 muzzle;
+
+    // Municion: `magazine` es el cargador; `reserveMax` las balas de repuesto que se
+    // pueden llevar. Los paquetes del suelo traen `pack` balas.
+    int reserveMax = 0;
+    int reserveStart = 0;
+    int pack = 0;
+    int pickupMesh = -1;      // modelo del paquete de balas (sin animacion)
+
+    // style=fists: golpea y agarra en vez de disparar.
+    bool fists = false;
+    float reach = 2.4f;       // alcance del golpe (metros)
+    float knock = 5.0f;       // empuje al golpear
+    int clipFire2 = -1, clipGrab = -1, clipHold = -1, clipThrow = -1;
 };
 
 // Luz dinamica fija del mapa que parpadea (antorchas, brasas).
@@ -135,6 +209,20 @@ public:
     std::vector<Animation> animations;
     TutorialScript tutorial;
     bool hasTutorial = false;
+
+    // Campaña.
+    std::vector<Gate> gates;
+    std::vector<Encounter> encounters;
+    std::vector<Checkpoint> checkpoints;
+    std::vector<StaticAmmo> ammoPacks;
+    bool hasExit = false;
+    Box exitArea;
+    std::string next;                 // nivel que se carga al terminar este (tutorial o salida)
+    std::string title;                // "NIVEL 1 - LA PLAZA"
+    bool embers = true;               // brasas en el cielo
+    bool sunDisc = false;             // disco del sol en el cielo
+    bool clouds = false;              // nubes
+    bool campaign() const { return !encounters.empty() || hasExit; }
 
     Vector3 spawn{0, 0, 0};
     float spawnYaw = 0.0f;
@@ -173,6 +261,9 @@ public:
                   const Vector3& albedo, float emissive) const;
 
 private:
+    // Lee un .aemap (tambien los incluidos con `include`).
+    bool parse(const FileSystem& fs, FontLibrary& fonts, const std::string& mapPath,
+               std::string& error, int depth);
     int fontId(const FileSystem& fs, FontLibrary& fonts,
                const std::string& name, std::string& error);
     void addTriangle(const Vector3 p[3], const Vector3 color[3], uint16_t material);

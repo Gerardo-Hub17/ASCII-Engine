@@ -54,6 +54,10 @@ public:
     const Game& game() const { return *game_; }
     void setLabels(const ControlLabels& labels);
 
+    // Carga otro nivel y se lleva las balas y el arma. Devuelve false (y sigue en el actual)
+    // si el archivo falla.
+    bool changeLevel(const std::string& mapPath, bool withTutorial = true);
+
     // --- Detalle y modo de dibujo ---
     static constexpr int DETAIL_LEVELS = 6;
     int detail() const { return detail_; }
@@ -84,6 +88,7 @@ private:
     void showMessage(const std::string& text);
 
     EngineConfig config_;
+    const FileSystem* fs_ = nullptr;
     int baseCols_ = 80, baseRows_ = 40;
     int detail_ = 2;
     RenderMode mode_ = RenderMode::Characters;

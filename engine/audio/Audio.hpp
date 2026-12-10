@@ -17,6 +17,8 @@ enum class Sfx : uint8_t {
     HitMarker, Hit, Kill, PlayerHurt, Death,
     EnemyWindup, EnemyCharge, EnemyAttack, StepLight, StepHeavy, Crash, Dodge, Spawn,
     Wave, Ding,
+    Punch, PunchHit, Grab, Throw, Pickup, Hop,
+    Roar, Shockwave, Gate, Fanfare, Bell,
     Count
 };
 

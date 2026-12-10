@@ -41,7 +41,8 @@ bool goalByName(const std::string& n, GoalKind& out) {
         {"jump", GoalKind::Jump}, {"dash", GoalKind::Dash}, {"slide", GoalKind::Slide},
         {"slam", GoalKind::Slam}, {"walljump", GoalKind::WallJump}, {"pad", GoalKind::Pad},
         {"fire", GoalKind::Fire}, {"reload", GoalKind::Reload}, {"swap", GoalKind::Swap},
-        {"kill", GoalKind::Kill},
+        {"kill", GoalKind::Kill}, {"punch", GoalKind::Punch}, {"grab", GoalKind::Grab},
+        {"throw", GoalKind::Throw}, {"pickup", GoalKind::Pickup},
     };
 
     for (const auto& t : table)
@@ -112,6 +113,15 @@ bool TutorialScript::parse(const std::string& text, const std::string& name, std
             s.heal = true;
         } else if (cmd == "refill") {
             s.refill = true;
+        } else if (cmd == "ammo") {
+            if (w.size() < 2 || w[1] != "empty")
+                return fail("ammo empty");
+
+            s.ammoEmpty = true;
+        } else if (cmd == "keep") {
+            s.keep = true;
+        } else if (cmd == "banner") {
+            s.banner = rest(w, 1);
         } else {
             return fail("orden desconocida: " + cmd);
         }

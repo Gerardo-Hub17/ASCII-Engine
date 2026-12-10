@@ -1,0 +1,125 @@
+# Materiales de La Plaza: sol, cal blanca, terracota y arena.
+newmtl sand
+Kd 0.90 0.76 0.48
+ae_font braille
+ae_pattern noise 1.2
+
+newmtl sand_dark
+Kd 0.78 0.60 0.36
+ae_font braille
+ae_pattern grid 2.0
+
+newmtl cobble
+Kd 0.78 0.66 0.52
+ae_font blocks
+ae_pattern noise 1.4
+
+newmtl whitewall
+Kd 0.97 0.94 0.86
+ae_font lines
+ae_outline 1
+ae_pattern brick 2.2
+
+newmtl stone_light
+Kd 0.82 0.76 0.66
+ae_font blocks
+ae_outline 1
+ae_pattern brick 1.5
+
+newmtl terracotta
+Kd 0.82 0.36 0.20
+ae_font lines
+ae_outline 1
+ae_pattern stripes 0.8
+
+newmtl trim
+Kd 1.0 0.78 0.22
+Ke 0.2 0.15 0.04
+ae_font lines
+ae_outline 1
+
+newmtl barrera
+Kd 0.86 0.10 0.10
+ae_font lines
+ae_outline 1
+ae_pattern stripes 0.5
+
+newmtl wood
+Kd 0.55 0.33 0.16
+ae_font lines
+ae_outline 1
+ae_pattern brick 1.0
+
+newmtl iron
+Kd 0.22 0.23 0.27
+ae_font lines
+ae_outline 1
+ae_pattern grid 0.35
+
+newmtl tile
+Kd 0.22 0.45 0.82
+ae_font shapes
+ae_outline 1
+ae_pattern grid 0.8
+
+newmtl water
+Kd 0.30 0.65 0.98
+Ke 0.35 0.4 0.5
+ae_font braille
+ae_pattern noise 1.5
+
+newmtl crowd
+Kd 0.88 0.40 0.35
+ae_font shapes
+ae_pattern noise 0.5
+
+newmtl flower
+Kd 0.95 0.28 0.45
+Ke 0.1 0.04 0.06
+ae_font shapes
+ae_pattern noise 0.6
+
+newmtl window
+Kd 0.30 0.42 0.58
+ae_font lines
+ae_outline 1
+ae_pattern grid 0.5
+
+newmtl bunting
+Kd 0.98 0.84 0.20
+ae_font shapes
+ae_pattern stripes 0.4
+
+newmtl awning
+Kd 0.90 0.18 0.16
+ae_font lines
+ae_outline 1
+ae_pattern stripes 0.45
+
+newmtl melon
+Kd 0.55 0.85 0.30
+ae_font shapes
+ae_pattern noise 0.4
+
+newmtl hay
+Kd 0.96 0.80 0.32
+ae_font runes
+ae_outline 1
+ae_pattern noise 0.7
+
+newmtl door
+Kd 0.40 0.22 0.10
+ae_font lines
+ae_outline 1
+ae_pattern grid 0.7
+
+newmtl pad
+Kd 0.2 1.0 0.55
+Ke 0.5 0.5 0.5
+ae_font shapes
+ae_outline 1
+
+# Define solo la fuente y el color base de particulas.
+newmtl blood
+Kd 0.9 0.02 0.02
+ae_font shapes

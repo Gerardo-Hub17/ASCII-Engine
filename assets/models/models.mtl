@@ -73,3 +73,127 @@ Kd 1.0 0.28 0.55
 Ke 0.5 0.5 0.5
 ae_font runes
 ae_outline 1
+
+newmtl gun_brass
+Kd 0.95 0.74 0.24
+Ke 0.18 0.14 0.04
+ae_font terminal
+ae_outline 1
+
+newmtl gun_grip
+Kd 0.30 0.13 0.09
+ae_font lines
+ae_outline 1
+
+newmtl ammo_tip
+Kd 0.70 0.52 0.40
+ae_font terminal
+ae_outline 1
+
+newmtl shell_red
+Kd 0.88 0.12 0.10
+Ke 0.2 0.04 0.04
+ae_font blocks
+ae_outline 1
+
+newmtl skin
+Kd 0.92 0.66 0.50
+ae_font gothic
+ae_outline 1
+
+newmtl wrap
+Kd 0.92 0.90 0.82
+ae_font lines
+ae_outline 1
+ae_pattern stripes 1.0
+
+newmtl cloth
+Kd 0.80 0.64 0.40
+ae_font lines
+ae_outline 1
+ae_pattern grid 0.5
+
+newmtl cloth_dark
+Kd 0.58 0.44 0.26
+ae_font lines
+ae_outline 1
+ae_pattern grid 0.5
+
+newmtl patch_red
+Kd 0.82 0.16 0.12
+ae_font blocks
+ae_outline 1
+
+newmtl patch_blue
+Kd 0.20 0.34 0.74
+ae_font blocks
+ae_outline 1
+
+newmtl stitch
+Kd 0.10 0.07 0.06
+ae_font terminal
+
+newmtl straw
+Kd 1.0 0.84 0.30
+ae_font runes
+ae_outline 1
+
+newmtl rope
+Kd 0.55 0.40 0.22
+ae_font lines
+ae_outline 1
+
+newmtl button
+Kd 0.95 0.95 0.98
+Ke 0.25 0.25 0.25
+ae_font shapes
+
+newmtl leather
+Kd 0.40 0.22 0.12
+ae_font blocks
+ae_outline 1
+
+# --- toros y minotauro ---
+newmtl hide
+Kd 0.36 0.20 0.13
+ae_font gothic
+ae_outline 1
+ae_pattern noise 1.0
+
+newmtl hide_dark
+Kd 0.18 0.10 0.08
+ae_font blocks
+ae_outline 1
+
+newmtl hide_light
+Kd 0.86 0.72 0.55
+ae_font terminal
+ae_outline 1
+
+newmtl eye_red
+Kd 1.0 0.25 0.10
+Ke 0.6 0.6 0.6
+ae_font shapes
+
+newmtl gold
+Kd 1.0 0.78 0.22
+Ke 0.25 0.2 0.05
+ae_font terminal
+ae_outline 1
+
+newmtl cape_red
+Kd 0.80 0.06 0.10
+ae_font lines
+ae_outline 1
+ae_pattern stripes 0.6
+
+newmtl muscle
+Kd 0.78 0.46 0.30
+ae_font gothic
+ae_outline 1
+ae_pattern noise 0.8
+
+newmtl muscle_dark
+Kd 0.52 0.26 0.18
+ae_font lines
+ae_outline 1

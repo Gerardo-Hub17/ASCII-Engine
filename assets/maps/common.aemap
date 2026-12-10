@@ -1,0 +1,19 @@
+# arma: nombre modelo animacion  dano perdigones dispersion cadencia cargador recarga [opciones]
+#   reserve= balas de repuesto maximas   start= repuesto inicial   pack= balas por paquete del suelo
+#   pickup= modelo del paquete           style=fists (golpea y agarra)   reach= alcance   knock= empuje
+weapon Revolver models/revolver.obj models/revolver.aeanim  1.5 1 0.0  0.35 6 1.5  reserve=36 start=24 pack=12 pickup=models/ammo_revolver.obj
+weapon Escopeta models/shotgun.obj  models/shotgun.aeanim   0.55 9 0.09 0.9 2 1.9  reserve=14 start=8  pack=4  pickup=models/ammo_shotgun.obj
+weapon Puños    models/fists.obj    models/fists.aeanim     1.0 1 0.0  0.34 1 0.5  style=fists reach=2.6 knock=6
+
+# tipo: nombre modelo animacion  vida velocidad dano puntos [style=charge|melee|hop range= sight= hit= radius= height= trigger= charge= chargetime= drop= gore=r,g,b hop= hoptime= grab=0|1]
+enemytype husk  models/demon.obj models/demon.aeanim 3 5.6 12 35 style=charge trigger=9 charge=16 chargetime=0.55 radius=0.45 height=1.85 drop=0.35
+enemytype brute models/brute.obj models/brute.aeanim 9 2.4 22 90 range=2.6 hit=0.57 radius=0.75 height=2.3 drop=0.7 grab=0
+# Muñeco de trapo del tutorial: avanza a saltos y da cabezazos. Sangra paja.
+enemytype dummy models/dummy.obj models/dummy.aeanim 4 5.2 9 20 style=hop range=1.5 hit=0.55 radius=0.42 height=1.9 hop=6.0 hoptime=0.25 drop=0.45 gore=0.95,0.8,0.3
+
+# Toros de la campaña. Un novillo es pequeño y veloz; el toro, pesado. Los dos embisten y,
+# si te tienen encima, dan cornadas (clip attack). El minotauro es el jefe de La Plaza.
+enemytype novillo  models/calf.obj models/calf.aeanim 3 6.2 12 25 style=charge trigger=10 charge=17.5 chargetime=0.6 range=1.9 hit=0.5 radius=0.55 height=1.35 drop=0.45 grab=0 gore=0.8,0.05,0.05
+enemytype toro     models/bull.obj models/bull.aeanim 7 4.8 20 80 style=charge trigger=11 charge=15 chargetime=0.7 range=2.7 hit=0.5 radius=0.85 height=1.7 drop=0.6 grab=0 gore=0.8,0.05,0.05
+enemytype minotauro models/minotaur.obj models/minotaur.aeanim 70 3.6 30 600 style=boss range=3.4 hit=0.5 trigger=18 charge=14 chargetime=0.75 radius=1.0 height=3.4 drop=1.0 grab=0 slam=26 slamradius=16 phase2=0.5 summon=novillo summoncount=3 gore=0.8,0.05,0.05
+

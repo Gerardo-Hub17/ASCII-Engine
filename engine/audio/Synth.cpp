@@ -449,6 +449,151 @@ std::vector<int16_t> synthesize(Sfx id, int rate) {
         });
     }
 
+    case Sfx::Punch:
+        // Un manotazo: aire cortado, sin golpe.
+        return whoosh(rate, 0.17f, 500, 2600, 0.6f, 0.8f, 173);
+
+    case Sfx::PunchHit: {
+        // Carne y hueso: golpe sordo + chasquido corto.
+        Noise n(179), n2(181);
+        Low lp(2200, rate), body(420, rate);
+        Osc o;
+        return make(rate, 0.28f, 0.95f, [&](float t, int) {
+            float thump = o.sine(125.0f * std::exp(-t * 14.0f) + 42.0f, rate) * env(t, 0.001f, 13.0f) * 1.5f;
+            float slap = lp.run(n.next()) * env(t, 0.0004f, 38.0f) * 1.3f;
+            float flesh = body.run(n2.next()) * env(t, 0.001f, 16.0f) * 1.6f;
+            return thump + slap + flesh;
+        });
+    }
+
+    case Sfx::Grab: {
+        // Cuero y tela que se aprietan, con un golpe grave de fondo.
+        Noise n(191);
+        Low a(900, rate), b(250, rate);
+        Osc o;
+        return make(rate, 0.3f, 0.8f, [&](float t, int) {
+            float x = n.next();
+            float rub = (a.run(x) - b.run(x)) * std::sin(std::min(1.0f, t / 0.3f) * 3.14159f) * 2.4f;
+            float thud = o.sine(90.0f * std::exp(-t * 9.0f) + 48.0f, rate) * env(t, 0.003f, 12.0f);
+            return rub + thud;
+        });
+    }
+
+    case Sfx::Throw: {
+        std::vector<int16_t> w = whoosh(rate, 0.42f, 350, 3200, 0.85f, 0.55f, 193);
+        Osc o;
+
+        for (int i = 0; i < static_cast<int>(w.size()); ++i) {
+            float t = static_cast<float>(i) / rate;
+            float x = o.sine(70.0f * std::exp(-t * 8.0f) + 38.0f, rate) * env(t, 0.002f, 9.0f);
+            w[i] = static_cast<int16_t>(std::max(-32000.0f, std::min(32000.0f, w[i] + x * 12000.0f)));
+        }
+
+        return w;
+    }
+
+    case Sfx::Pickup: {
+        // Cling de monedas: dos notas rapidas y brillantes.
+        Osc a, b, c;
+        return make(rate, 0.42f, 0.7f, [&](float t, int) {
+            const bool first = t < 0.07f;
+            const float f = first ? 1318.5f : 1975.5f;
+            const float local = first ? t : t - 0.07f;
+            return (a.sine(f, rate) + 0.45f * b.sine(f * 2.76f, rate) + 0.25f * c.sine(f * 5.4f, rate)) *
+                   env(local, 0.0005f, first ? 40.0f : 9.0f);
+        });
+    }
+
+    case Sfx::Hop: {
+        // Muñeco relleno de paja: golpe blando y un "boing" de resorte.
+        Noise n(197);
+        Low lp(700, rate);
+        Osc o;
+        return make(rate, 0.26f, 0.8f, [&](float t, int) {
+            float boing = o.sine(210.0f + 90.0f * std::sin(TWO_PI * 11.0f * t) * std::exp(-t * 9.0f), rate) *
+                          env(t, 0.004f, 11.0f) * 0.7f;
+            float flump = lp.run(n.next()) * env(t, 0.001f, 22.0f) * 1.6f;
+            return boing + flump;
+        });
+    }
+
+    case Sfx::Roar: {
+        // Rugido del jefe: muy grave, con vibracion y aire rasgado.
+        Noise n(211);
+        Low body(420, rate), a(2200, rate), b(260, rate), g(700, rate);
+        Osc o, p, q;
+        return make(rate, 1.7f, 1.0f, [&](float t, int) {
+            const float rise = std::min(1.0f, t / 0.25f);
+            const float f = 62.0f + 38.0f * rise - 20.0f * std::max(0.0f, (t - 0.9f) / 0.8f) +
+                            5.0f * std::sin(TWO_PI * 24.0f * t);
+            float voice = body.run(o.sawtooth(f, rate) + 0.7f * p.sawtooth(f * 1.99f, rate) +
+                                   0.5f * q.sawtooth(f * 0.5f, rate));
+            float x = n.next();
+            float rasp = (a.run(x) - b.run(x)) * 0.9f;
+            return g.run(voice * 1.5f + rasp) * env(t, 0.05f, 1.5f) * 1.8f;
+        });
+    }
+
+    case Sfx::Shockwave: {
+        // Golpe sordo que se expande: pisotón + barrido grave + polvo.
+        Noise n(223);
+        Low lp(500, rate), rumble(120, rate);
+        Osc o;
+        return make(rate, 1.1f, 1.0f, [&](float t, int) {
+            const float thump = o.sine(58.0f * std::exp(-t * 2.4f) + 24.0f, rate) * env(t, 0.002f, 4.5f) * 2.2f;
+            const float dust = lp.run(n.next()) * env(t, 0.01f, 5.0f) * 1.4f;
+            const float low = rumble.run(n.next()) * env(t, 0.1f, 2.2f) * 3.0f;
+            return thump + dust + low;
+        });
+    }
+
+    case Sfx::Gate: {
+        // Reja de hierro que cae o sube: cadena metalica y golpe.
+        Noise n(227);
+        Low lp(1500, rate), hp(180, rate);
+        Osc a, b;
+        return make(rate, 1.0f, 0.9f, [&](float t, int) {
+            const float rattle = (lp.run(n.next()) - hp.run(n.next())) *
+                                 (0.5f + 0.5f * std::sin(TWO_PI * 38.0f * t)) * env(t, 0.01f, 2.8f);
+            const float hit = t > 0.55f ? (a.sine(95.0f, rate) + 0.5f * b.sine(310.0f, rate)) *
+                                              env(t - 0.55f, 0.001f, 9.0f) * 1.6f : 0.0f;
+            return rattle * 0.9f + hit;
+        });
+    }
+
+    case Sfx::Fanfare: {
+        // Trompeta corta de plaza de toros: tres notas ascendentes.
+        Noise n(229);
+        Low lp(2600, rate);
+        Osc a, b;
+        return make(rate, 1.6f, 0.8f, [&](float t, int) {
+            static const float notes[4] = {392.0f, 523.3f, 659.3f, 784.0f};
+            static const float starts[4] = {0.0f, 0.22f, 0.44f, 0.72f};
+            int k = 0;
+
+            for (int i = 0; i < 4; ++i)
+                if (t >= starts[i])
+                    k = i;
+
+            const float local = t - starts[k];
+            const float len = k == 3 ? 0.85f : 0.2f;
+            const float gate = local < len ? env(local, 0.012f, k == 3 ? 2.2f : 5.0f) : 0.0f;
+            const float f = notes[k] * (1.0f + 0.004f * std::sin(TWO_PI * 6.0f * t));
+            const float tone = lp.run(a.sawtooth(f, rate) + 0.5f * b.sawtooth(f * 2.0f, rate));
+            return tone * gate + n.next() * 0.01f * gate;
+        });
+    }
+
+    case Sfx::Bell: {
+        // Campana: parciales inarmonicos que se apagan despacio.
+        Osc a, b, c, d;
+        return make(rate, 1.4f, 0.8f, [&](float t, int) {
+            return (a.sine(660.0f, rate) + 0.6f * b.sine(1584.0f, rate) +
+                    0.4f * c.sine(1980.0f, rate) + 0.25f * d.sine(2970.0f, rate)) *
+                   env(t, 0.001f, 3.0f);
+        });
+    }
+
     case Sfx::Count:
         break;
     }

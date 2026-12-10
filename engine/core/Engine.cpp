@@ -14,6 +14,7 @@ Engine::~Engine() = default;
 
 bool Engine::init(const FileSystem& fs, const EngineConfig& config, std::string& error) {
     config_ = config;
+    fs_ = &fs;
     fonts_ = FontLibrary{};
 
     // "terminal" va primero: da el glifo vacio, los bordes y el texto.
@@ -36,6 +37,27 @@ bool Engine::init(const FileSystem& fs, const EngineConfig& config, std::string&
     game_.reset(new Game());
     game_->start(level_.get(), config.labels, config.tutorial);
     resize(config.cols, config.rows, config.aspect);
+    return true;
+}
+
+bool Engine::changeLevel(const std::string& mapPath, bool withTutorial) {
+    if (!fs_ || !game_)
+        return false;
+
+    std::unique_ptr<Level> next(new Level());
+    std::string error;
+
+    if (!next->load(*fs_, fonts_, mapPath, error)) {
+        game_->clearLevelRequest();
+        showMessage("No se pudo cargar " + mapPath);
+        return false;
+    }
+
+    // El juego nuevo empieza antes de soltar el nivel viejo.
+    const Carry carry = game_->carry();
+    game_->start(next.get(), config_.labels, withTutorial, &carry);
+    level_ = std::move(next);
+    config_.map = mapPath;
     return true;
 }
 
@@ -204,6 +226,12 @@ void Engine::update(const InputState& input, float dt) {
 
     messageTime_ = std::max(0.0f, messageTime_ - dt);
     game_->update(input, dt);
+
+    // Fin de tutorial o de nivel: carga el siguiente.
+    if (!game_->levelRequest().empty()) {
+        const std::string next = game_->levelRequest();
+        changeLevel(next);
+    }
 
     // Los sonidos del juego se reparten en estereo segun donde esta el jugador.
     soundEvents_.clear();

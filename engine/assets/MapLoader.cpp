@@ -1,5 +1,6 @@
 // Formato de nivel .aemap (texto). Ver docs/ASSET_FORMATS.md.
 #include <algorithm>
+#include <cstdio>
 #include <cmath>
 #include <cstdlib>
 
@@ -12,6 +13,19 @@ namespace {
 
 Vector3 vec(const std::vector<std::string>& w, size_t i) {
     return {toFloat(w, i), toFloat(w, i + 1), toFloat(w, i + 2)};
+}
+
+std::string rest(const std::vector<std::string>& w, size_t from) {
+    std::string out;
+
+    for (size_t i = from; i < w.size(); ++i) {
+        if (i > from)
+            out += ' ';
+
+        out += w[i];
+    }
+
+    return out;
 }
 
 int dominantAxis(const Vector3& n) {
@@ -107,18 +121,77 @@ void Level::addBox(const Box& b, uint16_t material) {
 
 bool Level::load(const FileSystem& fs, FontLibrary& fonts,
                  const std::string& mapPath, std::string& error) {
-    std::string text;
-
-    if (!fs.read(mapPath, text)) {
-        error = "no se pudo leer " + mapPath;
-        return false;
-    }
-
     *this = Level{};
 
     Material fallback;
     fallback.name = "default";
     materials.push_back(fallback);
+
+    if (!parse(fs, fonts, mapPath, error, 0))
+        return false;
+
+    // La luz estatica se calcula una sola vez, al cargar.
+    for (BakedTriangle& t : geometry) {
+        const Material& m = materials[t.material];
+
+        for (int i = 0; i < 3; ++i)
+            t.color[i] = shade(t.p[i], t.normal, m.color.mul(t.tint[i]), m.emissive);
+    }
+
+    for (Gate& g : gates) {
+        for (BakedTriangle& t : g.triangles) {
+            const Material& m = materials[t.material];
+
+            for (int i = 0; i < 3; ++i)
+                t.color[i] = shade(t.p[i], t.normal, m.color.mul(t.tint[i]), m.emissive);
+        }
+    }
+
+    if (geometry.empty() || weapons.empty()) {
+        error = mapPath + ": el mapa necesita geometria y al menos un arma";
+        return false;
+    }
+
+    for (const TutorialStep& step : tutorial.steps) {
+        for (const TutorialSpawn& sp : step.spawns)
+            if (findEnemyType(sp.type) < 0) {
+                error = tutorial.path + ": tipo de enemigo desconocido: " + sp.type;
+                return false;
+            }
+
+        if (!step.enemy.empty() && findEnemyType(step.enemy) < 0) {
+            error = tutorial.path + ": tipo de enemigo desconocido: " + step.enemy;
+            return false;
+        }
+
+        if (!step.weapon.empty() && findWeapon(step.weapon) < 0) {
+            error = tutorial.path + ": arma desconocida: " + step.weapon;
+            return false;
+        }
+    }
+
+    for (const EnemyType& t : enemyTypes)
+        if (!t.summon.empty() && findEnemyType(t.summon) < 0) {
+            error = mapPath + ": " + t.name + " invoca un tipo desconocido: " + t.summon;
+            return false;
+        }
+
+    return true;
+}
+
+bool Level::parse(const FileSystem& fs, FontLibrary& fonts, const std::string& mapPath,
+                  std::string& error, int depth) {
+    std::string text;
+
+    if (depth > 4) {
+        error = mapPath + ": demasiados include anidados";
+        return false;
+    }
+
+    if (!fs.read(mapPath, text)) {
+        error = "no se pudo leer " + mapPath;
+        return false;
+    }
 
     LineReader reader(text);
     std::vector<std::string> w;
@@ -228,7 +301,26 @@ bool Level::load(const FileSystem& fs, FontLibrary& fonts,
 
                 if (key == "style") {
                     if (text == "charge") e.charger = true;
-                    else if (text != "melee") return fail("style=melee|charge");
+                    else if (text == "hop") e.hopper = true;
+                    else if (text == "boss") e.charger = e.boss = true;
+                    else if (text != "melee") return fail("style=melee|charge|hop|boss");
+                }
+                else if (key == "slam") e.slamDamage = std::max(0.0f, value);
+                else if (key == "slamradius") e.slamRadius = std::max(2.0f, value);
+                else if (key == "phase2") e.phase2 = std::max(0.0f, std::min(0.95f, value));
+                else if (key == "summon") e.summon = text;
+                else if (key == "summoncount") e.summonCount = std::max(0, std::min(8, static_cast<int>(value)));
+                else if (key == "hoptime") e.hopTime = std::max(0.05f, value);
+                else if (key == "hop") e.hopPower = std::max(2.0f, value);
+                else if (key == "drop") e.drop = std::max(0.0f, std::min(1.0f, value));
+                else if (key == "grab") e.grabbable = value != 0.0f;
+                else if (key == "gore") {
+                    float r = 0, g = 0, b = 0;
+
+                    if (std::sscanf(text.c_str(), "%f,%f,%f", &r, &g, &b) != 3)
+                        return fail("gore=r,g,b");
+
+                    e.gore = {r, g, b};
                 }
                 else if (key == "radius") e.radius = std::max(0.2f, value);
                 else if (key == "height") e.height = std::max(0.8f, value);
@@ -248,6 +340,9 @@ bool Level::load(const FileSystem& fs, FontLibrary& fonts,
             e.clipWindup = anim.findClip("windup");
             e.clipCharge = anim.findClip("charge");
             e.clipRecover = anim.findClip("recover");
+            e.clipHeld = anim.findClip("held");
+            e.clipRoar = anim.findClip("roar");
+            e.clipSlam = anim.findClip("slam");
 
             if (e.charger && (e.clipWindup < 0 || e.clipCharge < 0 || e.clipRecover < 0))
                 return fail("style=charge necesita los clips windup, charge y recover en " + w[3]);
@@ -275,6 +370,36 @@ bool Level::load(const FileSystem& fs, FontLibrary& fonts,
             g.magazine = std::max(1, std::min(30, static_cast<int>(toFloat(w, 8, 6))));
             g.reload = std::max(0.2f, toFloat(w, 9, 1.5f));
 
+            for (size_t i = 10; i < w.size(); ++i) {
+                size_t eq = w[i].find('=');
+
+                if (eq == std::string::npos)
+                    return fail("opcion invalida: " + w[i]);
+
+                std::string key = w[i].substr(0, eq);
+                std::string text = w[i].substr(eq + 1);
+                float value = static_cast<float>(std::atof(text.c_str()));
+
+                if (key == "reserve") g.reserveMax = std::max(0, static_cast<int>(value));
+                else if (key == "start") g.reserveStart = std::max(0, static_cast<int>(value));
+                else if (key == "pack") g.pack = std::max(0, static_cast<int>(value));
+                else if (key == "reach") g.reach = std::max(1.0f, value);
+                else if (key == "knock") g.knock = value;
+                else if (key == "style") {
+                    if (text == "fists") g.fists = true;
+                    else if (text != "gun") return fail("style=gun|fists");
+                }
+                else if (key == "pickup") {
+                    g.pickupMesh = loadMesh(fs, fonts, text, error);
+
+                    if (g.pickupMesh < 0)
+                        return false;
+                }
+                else return fail("opcion desconocida: " + key);
+            }
+
+            g.reserveStart = std::min(g.reserveStart, g.reserveMax);
+
             const Animation& anim = animations[g.rig.anim];
             g.clipIdle = anim.findClip("idle");
             g.clipWalk = anim.findClip("walk");
@@ -282,6 +407,10 @@ bool Level::load(const FileSystem& fs, FontLibrary& fonts,
             g.clipReload = anim.findClip("reload");
             g.clipSwapIn = anim.findClip("swap_in");
             g.clipSwapOut = anim.findClip("swap_out");
+            g.clipFire2 = anim.findClip("fire2");
+            g.clipGrab = anim.findClip("grab");
+            g.clipHold = anim.findClip("hold");
+            g.clipThrow = anim.findClip("throw");
             g.muzzle = anim.muzzle;
             weapons.push_back(g);
         } else if (cmd == "flame" && w.size() >= 8) {
@@ -300,37 +429,122 @@ bool Level::load(const FileSystem& fs, FontLibrary& fonts,
             hasTutorial = true;
         } else if (cmd == "jumppad") {
             jumpPads.push_back({vec(w, 1), toFloat(w, 4, 16)});
-        } else {
-            return fail("orden desconocida o incompleta: " + cmd);
-        }
-    }
-
-    // La luz estatica se calcula una sola vez, al cargar.
-    for (BakedTriangle& t : geometry) {
-        const Material& m = materials[t.material];
-
-        for (int i = 0; i < 3; ++i)
-            t.color[i] = shade(t.p[i], t.normal, m.color.mul(t.tint[i]), m.emissive);
-    }
-
-    if (geometry.empty() || weapons.empty())
-        return fail("el mapa necesita geometria y al menos un arma");
-
-    for (const TutorialStep& step : tutorial.steps) {
-        for (const TutorialSpawn& sp : step.spawns)
-            if (findEnemyType(sp.type) < 0) {
-                error = tutorial.path + ": tipo de enemigo desconocido: " + sp.type;
+        } else if (cmd == "include" && w.size() >= 2) {
+            if (!parse(fs, fonts, w[1], error, depth + 1))
                 return false;
+        } else if (cmd == "next" && w.size() >= 2) {
+            next = w[1];
+        } else if (cmd == "title" && w.size() >= 2) {
+            title = rest(w, 1);
+        } else if (cmd == "embers" && w.size() >= 2) {
+            embers = toFloat(w, 1) != 0.0f;
+        } else if (cmd == "sundisc" && w.size() >= 2) {
+            sunDisc = toFloat(w, 1) != 0.0f;
+        } else if (cmd == "clouds" && w.size() >= 2) {
+            clouds = toFloat(w, 1) != 0.0f;
+        } else if (cmd == "gate" && w.size() >= 9) {
+            // gate nombre x0 y0 z0 x1 y1 z1 material [closed]
+            Gate g;
+            g.name = w[1];
+            Vector3 p = vec(w, 2), q = vec(w, 5);
+            g.box = {{std::min(p.x, q.x), std::min(p.y, q.y), std::min(p.z, q.z)},
+                     {std::max(p.x, q.x), std::max(p.y, q.y), std::max(p.z, q.z)}};
+            g.material = findMaterial(w[8]);
+
+            if (g.material < 0)
+                return fail("material desconocido: " + w[8]);
+
+            g.startClosed = w.size() > 9 && w[9] == "closed";
+
+            // La reja se dibuja aparte (solo cuando esta cerrada): se genera con el
+            // mismo codigo que las cajas del mapa y se desvia de la geometria fija.
+            {
+                std::vector<BakedTriangle> keep;
+                keep.swap(geometry);
+                addBox(g.box, static_cast<uint16_t>(g.material));
+                g.triangles.swap(geometry);
+                geometry.swap(keep);
             }
 
-        if (!step.enemy.empty() && findEnemyType(step.enemy) < 0) {
-            error = tutorial.path + ": tipo de enemigo desconocido: " + step.enemy;
-            return false;
-        }
+            gates.push_back(g);
+        } else if (cmd == "encounter" && w.size() >= 8) {
+            // encounter nombre x0 y0 z0 x1 y1 z1 [lock=a,b] [open=c] [banner=TEXTO_ASI] [boss=1]
+            Encounter e;
+            e.name = w[1];
+            Vector3 p = vec(w, 2), q = vec(w, 5);
+            e.area = {{std::min(p.x, q.x), std::min(p.y, q.y), std::min(p.z, q.z)},
+                      {std::max(p.x, q.x), std::max(p.y, q.y), std::max(p.z, q.z)}};
 
-        if (!step.weapon.empty() && findWeapon(step.weapon) < 0) {
-            error = tutorial.path + ": arma desconocida: " + step.weapon;
-            return false;
+            for (size_t i = 8; i < w.size(); ++i) {
+                const size_t eq = w[i].find('=');
+
+                if (eq == std::string::npos)
+                    return fail("opcion invalida: " + w[i]);
+
+                const std::string key = w[i].substr(0, eq), text = w[i].substr(eq + 1);
+
+                if (key == "lock" || key == "open") {
+                    size_t from = 0;
+
+                    while (from <= text.size()) {
+                        size_t comma = text.find(',', from);
+
+                        if (comma == std::string::npos)
+                            comma = text.size();
+
+                        const std::string name = text.substr(from, comma - from);
+                        int found = -1;
+
+                        for (size_t g = 0; g < gates.size(); ++g)
+                            if (gates[g].name == name)
+                                found = static_cast<int>(g);
+
+                        if (found < 0)
+                            return fail("puerta desconocida: " + name + " (definela antes del encuentro)");
+
+                        (key == "lock" ? e.lock : e.open).push_back(found);
+                        from = comma + 1;
+                    }
+                } else if (key == "banner") {
+                    e.banner = text;
+                    std::replace(e.banner.begin(), e.banner.end(), '_', ' ');
+                } else if (key == "boss") {
+                    e.boss = std::atoi(text.c_str()) != 0;
+                } else {
+                    return fail("opcion desconocida: " + key);
+                }
+            }
+
+            encounters.push_back(e);
+        } else if (cmd == "foe" && w.size() >= 6) {
+            // foe oleada tipo x y z   (del ultimo encuentro)
+            if (encounters.empty())
+                return fail("foe va despues de un encounter");
+
+            const int type = findEnemyType(w[2]);
+
+            if (type < 0)
+                return fail("tipo de enemigo desconocido: " + w[2]);
+
+            encounters.back().foes.push_back(
+                {std::max(1, static_cast<int>(toFloat(w, 1, 1))), type, vec(w, 3)});
+        } else if (cmd == "checkpoint" && w.size() >= 4) {
+            checkpoints.push_back({vec(w, 1), toFloat(w, 4) * DEG});
+        } else if (cmd == "ammopack" && w.size() >= 5) {
+            // ammopack arma x y z: paquete fijo de balas
+            const int weapon = findWeapon(w[1]);
+
+            if (weapon < 0)
+                return fail("arma desconocida: " + w[1]);
+
+            ammoPacks.push_back({weapon, vec(w, 2)});
+        } else if (cmd == "exit" && w.size() >= 7) {
+            Vector3 p = vec(w, 1), q = vec(w, 4);
+            exitArea = {{std::min(p.x, q.x), std::min(p.y, q.y), std::min(p.z, q.z)},
+                        {std::max(p.x, q.x), std::max(p.y, q.y), std::max(p.z, q.z)}};
+            hasExit = true;
+        } else {
+            return fail("orden desconocida o incompleta: " + cmd);
         }
     }
 

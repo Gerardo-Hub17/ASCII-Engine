@@ -1,5 +1,5 @@
 AETUT 1
-# Tutorial del primer mapa. {move} {look} {fire} {jump} {dash} {slide} {swap} {reload} {skip}
+# Tutorial del primer mapa. {move} {look} {fire} {jump} {dash} {slide} {swap} {reload} {grab} {skip}
 # se sustituyen por el nombre del control de cada plataforma.
 
 step bienvenida
@@ -42,7 +42,9 @@ step deslizar
 title DESLIZARSE
 highlight slide
 text Corriendo, {slide} te desliza por el suelo.
-text Mantiene tu velocidad y baja tu altura.
+text Mantiene tu velocidad y baja tu altura, pero
+text no es infinito: la barra DESL se vacia y se
+text recupera sola al soltar.
 goal slide 1
 
 step caer
@@ -63,50 +65,118 @@ title DISPARAR
 highlight fire
 weapon Revolver
 text {fire} dispara. El revolver es lento pero preciso
-text y hace mucho daño. Dispara al aire un par de veces.
+text y hace mucho daño. Abajo a la derecha ves las balas
+text del cargador y tu REPUESTO. Dispara un par de veces.
 goal fire 3
 refill
 
 step recargar
 title RECARGAR
 highlight reload
-text Con {reload} recargas el arma. Dura un instante:
-text no puedes disparar hasta que termine.
-text Si disparas sin balas, se recarga sola.
+text Con {reload} recargas: las balas salen de tu REPUESTO.
+text No puedes disparar mientras recargas. Si el cargador
+text se vacia, la recarga empieza sola (si queda repuesto).
 goal reload 1
 
 step cambiar
 title CAMBIAR DE ARMA
 highlight swap
-text {swap} cambia entre Revolver y Escopeta.
+text {swap} cambia de arma: Revolver, Escopeta y Puños.
 text La escopeta tira perdigones: letal de cerca,
 text pero solo tiene dos cartuchos.
 goal swap 2
 
-step husk
-title ENEMIGO: HUSK
-enemy husk
-text Rapido y fragil. Corre hacia ti y te araña.
-text Fijate en el destello rojo: es el aviso del golpe.
-text Eliminalo.
-spawn husk 7 0 -9
+step municion
+title MUNICION LIMITADA
+text Las balas NO son infinitas. Cada arma tiene su
+text cargador y su repuesto, y el repuesto tiene tope.
+text Para que lo veas, acabo de vaciar todas tus armas.
+ammo empty
+goal wait 6
+
+step muneco
+title ENEMIGO: MUÑECO
+enemy dummy
+highlight fire
+weapon Puños
+text Sin balas te quedan los puños. Los muñecos de trapo
+text avanzan a saltos y dan cabezazos: no te quedes quieto.
+text Golpealo con {fire}.
+spawn dummy 7 0 -9
+goal punch 3
+heal
+
+step agarrar
+title AGARRAR
+highlight reload
+text Con los puños, {grab} agarra al enemigo que tengas
+text delante. Sujeto no puede atacar, y {fire} lo golpea
+text con mas fuerza. Un enemigo aturdido tambien sufre mas.
+spawn dummy -7 0 -9
+goal grab 1
+heal
+
+step lanzar
+title LANZAR
+highlight reload
+keep
+text Con el enemigo agarrado, pulsa {grab} otra vez para
+text lanzarlo. Se estrella contra paredes y contra los
+text demas enemigos, y se queda aturdido.
+spawn dummy 7 0 -9
+goal throw 1
+
+step recoger
+title MUNICION DE LOS ENEMIGOS
+text Algunos enemigos sueltan paquetes de balas al morir.
+text Acercate para recogerlos: tu REPUESTO sube. Cuanto
+text menos te quede, mas probable es que suelten balas.
+ammo empty
+spawn dummy 7 0 -9
+goal pickup 1
+heal
+
+step ronda1
+title RONDA 1 DE 3
+banner RONDA 1/3
+weapon Revolver
+text Dos muñecos. Usa todo lo aprendido: dispara, golpea,
+text agarra y esquiva. Recoge las balas que suelten.
+spawn dummy 7 0 -9
+spawn dummy -7 0 -9
 goal kill all
 heal
 refill
 
-step brute
-title ENEMIGO: BRUTE
-enemy brute
-text Lento y enorme. Su golpe duele mucho,
-text asi que esquivalo con {dash} y dispara a distancia.
-spawn brute -8 0 -12
+step ronda2
+title RONDA 2 DE 3
+banner RONDA 2/3
+text Tres muñecos. Cambia de arma segun la distancia:
+text escopeta de cerca, revolver de lejos, puños si
+text te quedas sin balas.
+spawn dummy 8 0 -8
+spawn dummy -8 0 -8
+spawn dummy 0 0 -16
+goal kill all
+heal
+refill
+
+step ronda3
+title RONDA 3 DE 3
+banner RONDA 3/3
+text Ultima ronda: cuatro muñecos. Agarra a uno y
+text lanzalo contra los demas para limpiar el grupo.
+spawn dummy 10 0 -6
+spawn dummy -10 0 -6
+spawn dummy 5 0 -16
+spawn dummy -5 0 -16
 goal kill all
 heal
 refill
 
 step fin
-title ¡A POR ELLOS!
-text Ya sabes lo basico: moverte, saltar, deslizarte,
-text disparar y esquivar. Mantente en movimiento
-text y encadena bajas para subir tu estilo.
+title ¡TUTORIAL COMPLETO!
+text Ya sabes moverte, deslizarte, disparar, recargar,
+text pelear con los puños y reponer balas. Mantente
+text en movimiento y encadena bajas para subir tu estilo.
 goal wait 4

@@ -1,0 +1,174 @@
+AEANIM 1
+# Muñeco: idle, salto (walk), cabezazo (attack), caido (recover), agarrado (held)
+part torso 0 0.82 0
+part head 0 1.55 0 parent torso
+part arm_l -0.42 1.38 0 parent torso
+part arm_r 0.42 1.38 0 parent torso
+part leg_l -0.16 0.8 0
+part leg_r 0.16 0.8 0
+
+clip idle loop 2.6
+  key 0 torso 2 0 -3 0 0 0
+  key 0 head 8 -10 6 0 0 0
+  key 0 arm_l 6 0 -8 0 0 0
+  key 0 arm_r 8 0 8 0 0 0
+  key 0 leg_l 0 0 0 0 0 0
+  key 0 leg_r 0 0 0 0 0 0
+  key 1.3 torso 4 4 3 0 0 0
+  key 1.3 head -2 10 -6 0 0 0
+  key 1.3 arm_l 10 0 -12 0 0 0
+  key 1.3 arm_r 3 0 12 0 0 0
+  key 1.3 leg_l 0 0 0 0 0 0
+  key 1.3 leg_r 0 0 0 0 0 0
+  key 2.6 torso 2 0 -3 0 0 0
+  key 2.6 head 8 -10 6 0 0 0
+  key 2.6 arm_l 6 0 -8 0 0 0
+  key 2.6 arm_r 8 0 8 0 0 0
+  key 2.6 leg_l 0 0 0 0 0 0
+  key 2.6 leg_r 0 0 0 0 0 0
+
+clip walk loop 0.82
+  key 0 torso -6 0 0 0 0.02 0
+  key 0 head 10 0 0 0 0 0
+  key 0 arm_l 150 0 -26 0 0 0
+  key 0 arm_r 150 0 26 0 0 0
+  key 0 leg_l 6 0 0 0 0 0
+  key 0 leg_r 6 0 0 0 0 0
+  key 0.07 torso -26 0 0 0 -0.22 -0.04
+  key 0.07 head 34 0 0 0 0 0
+  key 0.07 arm_l 34 0 -20 0 0 0
+  key 0.07 arm_r 34 0 20 0 0 0
+  key 0.07 leg_l 30 0 0 0 -0.2 0
+  key 0.07 leg_r 30 0 0 0 -0.2 0
+  key 0.22 torso -30 0 0 0 -0.28 -0.05
+  key 0.22 head -30 0 0 0 0 0
+  key 0.22 arm_l -34 0 -10 0 0 0
+  key 0.22 arm_r -34 0 10 0 0 0
+  key 0.22 leg_l 50 0 0 0 -0.26 0
+  key 0.22 leg_r 50 0 0 0 -0.26 0
+  key 0.31 torso 6 0 0 0 0.04 0
+  key 0.31 head -8 0 0 0 0 0
+  key 0.31 arm_l 150 0 -30 0 0 0
+  key 0.31 arm_r 150 0 30 0 0 0
+  key 0.31 leg_l -8 0 0 0 0 0
+  key 0.31 leg_r -8 0 0 0 0 0
+  key 0.55 torso -4 8 0 0 0.02 0
+  key 0.55 head 14 -14 8 0 0 0
+  key 0.55 arm_l 120 0 -52 0 0 0
+  key 0.55 arm_r 120 0 52 0 0 0
+  key 0.55 leg_l 22 0 0 0 0 0
+  key 0.55 leg_r -12 0 0 0 0 0
+  key 0.82 torso -6 0 0 0 0.02 0
+  key 0.82 head 10 0 0 0 0 0
+  key 0.82 arm_l 150 0 -26 0 0 0
+  key 0.82 arm_r 150 0 26 0 0 0
+  key 0.82 leg_l 6 0 0 0 0 0
+  key 0.82 leg_r 6 0 0 0 0 0
+
+clip attack once 0.75
+  key 0 torso 2 0 0 0 0 0
+  key 0 head 0 0 0 0 0 0
+  key 0 arm_l 6 0 -8 0 0 0
+  key 0 arm_r 6 0 8 0 0 0
+  key 0 leg_l 0 0 0 0 0 0
+  key 0 leg_r 0 0 0 0 0 0
+  key 0.12 torso 14 0 0 0 0 0.06
+  key 0.12 head -36 0 0 0 0 0
+  key 0.12 arm_l -24 0 -22 0 0 0
+  key 0.12 arm_r -24 0 22 0 0 0
+  key 0.12 leg_l -10 0 0 0 0 0
+  key 0.12 leg_r -10 0 0 0 0 0
+  key 0.24 torso 20 0 3 0 -0.04 0.1
+  key 0.24 head -48 4 0 0 0 0
+  key 0.24 arm_l -34 0 -28 0 0 0
+  key 0.24 arm_r -34 0 28 0 0 0
+  key 0.24 leg_l -14 0 0 0 0 0
+  key 0.24 leg_r -14 0 0 0 0 0
+  key 0.34 torso 22 0 -3 0 -0.05 0.12
+  key 0.34 head -52 -4 0 0 0 0
+  key 0.34 arm_l -36 0 -30 0 0 0
+  key 0.34 arm_r -36 0 30 0 0 0
+  key 0.34 leg_l -16 0 0 0 0 0
+  key 0.34 leg_r -16 0 0 0 0 0
+  key 0.41 torso -34 0 0 0 -0.08 -0.34
+  key 0.41 head 46 0 0 0 0 0
+  key 0.41 arm_l 80 0 -50 0 0 0
+  key 0.41 arm_r 80 0 50 0 0 0
+  key 0.41 leg_l 14 0 0 0 0 0
+  key 0.41 leg_r 14 0 0 0 0 0
+  key 0.52 torso -22 0 0 0 -0.04 -0.22
+  key 0.52 head 24 0 0 0 0 0
+  key 0.52 arm_l 40 0 -30 0 0 0
+  key 0.52 arm_r 40 0 30 0 0 0
+  key 0.52 leg_l 8 0 0 0 0 0
+  key 0.52 leg_r 8 0 0 0 0 0
+  key 0.75 torso 2 0 0 0 0 0
+  key 0.75 head 0 0 0 0 0 0
+  key 0.75 arm_l 6 0 -8 0 0 0
+  key 0.75 arm_r 6 0 8 0 0 0
+  key 0.75 leg_l 0 0 0 0 0 0
+  key 0.75 leg_r 0 0 0 0 0 0
+
+clip recover once 1.1
+  key 0 torso 28 0 0 0 0 0
+  key 0 head 20 0 0 0 0 0
+  key 0 arm_l 150 0 -70 0 0 0
+  key 0 arm_r 150 0 70 0 0 0
+  key 0 leg_l -30 0 0 0 0 0
+  key 0 leg_r -40 0 0 0 0 0
+  key 0.18 torso 84 0 0 0 -0.78 0.2
+  key 0.18 head -20 14 0 0 0 0
+  key 0.18 arm_l 150 0 -60 0 0 0
+  key 0.18 arm_r 150 0 60 0 0 0
+  key 0.18 leg_l 84 0 6 0 -0.76 0
+  key 0.18 leg_r 80 0 -6 0 -0.76 0
+  key 0.5 torso 80 0 0 0 -0.76 0.2
+  key 0.5 head -14 -16 6 0 0 0
+  key 0.5 arm_l 140 0 -76 0 0 0
+  key 0.5 arm_r 160 0 70 0 0 0
+  key 0.5 leg_l 86 0 10 0 -0.76 0
+  key 0.5 leg_r 78 0 -12 0 -0.76 0
+  key 0.78 torso 60 0 0 0 -0.55 0.15
+  key 0.78 head 10 10 0 0 0 0
+  key 0.78 arm_l 90 0 -40 0 0 0
+  key 0.78 arm_r 90 0 40 0 0 0
+  key 0.78 leg_l 70 0 4 0 -0.55 0
+  key 0.78 leg_r 66 0 -4 0 -0.55 0
+  key 1.1 torso 8 6 5 0 0 0
+  key 1.1 head 18 12 -10 0 0 0
+  key 1.1 arm_l 12 0 -12 0 0 0
+  key 1.1 arm_r 12 0 12 0 0 0
+  key 1.1 leg_l 2 0 0 0 0 0
+  key 1.1 leg_r 2 0 0 0 0 0
+
+clip held loop 0.6
+  key 0 torso 8 6 4 0 0 0
+  key 0 head 14 16 10 0 0 0
+  key 0 arm_l 80 0 -65 0 0 0
+  key 0 arm_r 180 0 25 0 0 0
+  key 0 leg_l 30 0 0 0 0 0
+  key 0 leg_r -30 0 0 0 0 0
+  key 0.15 torso 8 -6 -4 0 0 0
+  key 0.15 head 14 -16 -10 0 0 0
+  key 0.15 arm_l 180 0 -25 0 0 0
+  key 0.15 arm_r 80 0 65 0 0 0
+  key 0.15 leg_l -30 0 0 0 0 0
+  key 0.15 leg_r 30 0 0 0 0 0
+  key 0.3 torso 8 6 4 0 0 0
+  key 0.3 head 14 16 10 0 0 0
+  key 0.3 arm_l 80 0 -65 0 0 0
+  key 0.3 arm_r 180 0 25 0 0 0
+  key 0.3 leg_l 30 0 0 0 0 0
+  key 0.3 leg_r -30 0 0 0 0 0
+  key 0.45 torso 8 -6 -4 0 0 0
+  key 0.45 head 14 -16 -10 0 0 0
+  key 0.45 arm_l 180 0 -25 0 0 0
+  key 0.45 arm_r 80 0 65 0 0 0
+  key 0.45 leg_l -30 0 0 0 0 0
+  key 0.45 leg_r 30 0 0 0 0 0
+  key 0.6 torso 8 6 4 0 0 0
+  key 0.6 head 14 16 10 0 0 0
+  key 0.6 arm_l 80 0 -65 0 0 0
+  key 0.6 arm_r 180 0 25 0 0 0
+  key 0.6 leg_l 30 0 0 0 0 0
+  key 0.6 leg_r -30 0 0 0 0 0

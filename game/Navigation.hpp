@@ -21,6 +21,13 @@ public:
     // Recalcula el campo si el objetivo cambio de celda o paso `interval` segundos.
     void update(const Vector3& target, float dt, float interval = 0.25f);
 
+    // Fuerza un recalculo en la proxima llamada a update (tras un rato sin usar el campo).
+    void invalidate() { timer_ = 1e9f; }
+
+    // Hasta donde se calcula el campo (celdas de recorrido): en niveles largos evita
+    // inundar todo el mapa. Mas alla, los enemigos van en linea recta.
+    void setHorizon(float cells) { horizon_ = cells; }
+
     // Direccion horizontal (normalizada) para ir de `from` al objetivo evitando
     // obstaculos. `reachable` es falso si no hay camino (se devuelve la recta).
     Vector3 steer(const Vector3& from, bool* reachable = nullptr) const;
@@ -48,6 +55,7 @@ private:
     Vector3 target_;
     int sourceX_ = -1000, sourceZ_ = -1000;
     float timer_ = 1e9f;
+    float horizon_ = 1e9f;
     bool built_ = false;
 };
 

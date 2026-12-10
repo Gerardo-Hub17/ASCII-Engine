@@ -1,0 +1,322 @@
+# Nivel 1: La Plaza. Generado por tools/make_plaza.py (puedes editarlo a mano).
+mtllib maps/plaza.mtl
+include maps/common.aemap
+
+title La Plaza
+spawn 0 0 19 0
+ambient 0.62 0.58 0.54
+sun 0.45 0.85 0.30   1.0 0.90 0.68
+sky 0.22 0.50 0.95   0.95 0.88 0.74 braille
+fog 0.93 0.86 0.72  60 190
+embers 0
+sundisc 1
+clouds 1
+
+# --- suelos ---
+box -8 -1 -14  8 0 24  cobble
+box -26 -1 -52  26 0 -12  cobble
+box -7 -1 -86  7 0 -50  cobble
+box -22 -1 -130  22 0 -84  cobble
+box -7 -1 -150  7 0 -128  cobble
+box -28 -1 -202  28 0 -148  sand
+box -7 -1 -218  7 0 -200  sand
+box -6 0 -34  6 0.03 -22  tile nosolid
+box -11 0 -178  11 0.03 -158  sand_dark nosolid
+box -6 0 -192  6 0.03 -184  sand_dark nosolid
+# --- calle ---
+box -8 0 -13  -7 9 24  whitewall
+box 7 0 -13  8 9 24  whitewall
+box -8 0 24  8 9 25  whitewall
+box -8.6 8.8 -13  -6.4 9.3 24  terracotta nosolid
+box 6.4 8.8 -13  8.6 9.3 24  terracotta nosolid
+box -7 3.2 16  -6.5 3.7 18.4  flower nosolid
+box 6.5 3.2 16  7 3.7 18.4  flower nosolid
+box -7 4 16.2  -6.6 6.4 18.2  window nosolid
+box 6.6 4 16.2  7 6.4 18.2  window nosolid
+box -7 3.2 8  -6.5 3.7 10.4  flower nosolid
+box 6.5 3.2 8  7 3.7 10.4  flower nosolid
+box -7 4 8.2  -6.6 6.4 10.2  window nosolid
+box 6.6 4 8.2  7 6.4 10.2  window nosolid
+box -7 3.2 0  -6.5 3.7 2.4  flower nosolid
+box 6.5 3.2 0  7 3.7 2.4  flower nosolid
+box -7 4 0.2  -6.6 6.4 2.2  window nosolid
+box 6.6 4 0.2  7 6.4 2.2  window nosolid
+box -7 3.2 -6  -6.5 3.7 -3.6  flower nosolid
+box 6.5 3.2 -6  7 3.7 -3.6  flower nosolid
+box -7 4 -5.8  -6.6 6.4 -3.8  window nosolid
+box 6.6 4 -5.8  7 6.4 -3.8  window nosolid
+box -6 7.2 12  6 7.5 12.3  bunting nosolid
+box -6 7.2 -2  6 7.5 -1.7  bunting nosolid
+box -6 0 3  -4.6 0.9 5  terracotta
+box 4.6 0 -4  6 0.9 -2  terracotta
+box -6 0 -9  -4.6 0.9 -7.4  terracotta
+light  0 5  14   1.0 0.85 0.55  14
+light  0 5   0   1.0 0.85 0.55  14
+light  0 5 -10   1.0 0.80 0.50  12
+checkpoint 0 0 -8 0
+ammopack Revolver -4.8 0.3 10
+ammopack Escopeta  4.8 0.3 2
+
+# --- plaza del mercado ---
+box -26 0 -13  -8 10 -12  whitewall
+box 8 0 -13  26 10 -12  whitewall
+box -27 0 -53  -26 10 -12  whitewall
+box 26 0 -53  27 10 -12  whitewall
+box -27 0 -53  -7 10 -52  whitewall
+box 7 0 -53  27 10 -52  whitewall
+box -27.4 9.8 -53.4  27.4 10.3 -51.8  terracotta nosolid
+box -27.4 9.8 -13.2  27.4 10.3 -11.6  terracotta nosolid
+box -27.4 9.8 -53.4  -25.8 10.3 -11.6  terracotta nosolid
+box 25.8 9.8 -53.4  27.4 10.3 -11.6  terracotta nosolid
+box -25.2 0 -52  -22.8 6 -50  whitewall
+box -25.2 6 -52.2  -22.8 6.6 -49.8  terracotta nosolid
+box -17.2 0 -52  -14.8 6 -50  whitewall
+box -17.2 6 -52.2  -14.8 6.6 -49.8  terracotta nosolid
+box -9.2 0 -52  -6.8 6 -50  whitewall
+box -9.2 6 -52.2  -6.8 6.6 -49.8  terracotta nosolid
+box 6.8 0 -52  9.2 6 -50  whitewall
+box 6.8 6 -52.2  9.2 6.6 -49.8  terracotta nosolid
+box 14.8 0 -52  17.2 6 -50  whitewall
+box 14.8 6 -52.2  17.2 6.6 -49.8  terracotta nosolid
+box 22.8 0 -52  25.2 6 -50  whitewall
+box 22.8 6 -52.2  25.2 6.6 -49.8  terracotta nosolid
+box -25.3 0 -20.9  -23.5 5.5 -19.1  whitewall
+box -25.5 5.5 -21.1  -23.3 6 -18.9  trim nosolid
+box 23.5 0 -20.9  25.3 5.5 -19.1  whitewall
+box 23.3 5.5 -21.1  25.5 6 -18.9  trim nosolid
+box -25.3 0 -30.9  -23.5 5.5 -29.1  whitewall
+box -25.5 5.5 -31.1  -23.3 6 -28.9  trim nosolid
+box 23.5 0 -30.9  25.3 5.5 -29.1  whitewall
+box 23.3 5.5 -31.1  25.5 6 -28.9  trim nosolid
+box -25.3 0 -40.9  -23.5 5.5 -39.1  whitewall
+box -25.5 5.5 -41.1  -23.3 6 -38.9  trim nosolid
+box 23.5 0 -40.9  25.3 5.5 -39.1  whitewall
+box 23.3 5.5 -41.1  25.5 6 -38.9  trim nosolid
+box -25.3 0 -48.9  -23.5 5.5 -47.1  whitewall
+box -25.5 5.5 -49.1  -23.3 6 -46.9  trim nosolid
+box 23.5 0 -48.9  25.3 5.5 -47.1  whitewall
+box 23.3 5.5 -49.1  25.5 6 -46.9  trim nosolid
+box -3.4 0 -34.4  3.4 1 -27.6  whitewall
+box -2.8 1 -33.8  2.8 1.12 -28.2  water nosolid
+box -0.5 1 -31.5  0.5 3.2 -30.5  whitewall
+box -1.1 3.2 -32.1  1.1 3.5 -29.9  trim
+flame 0 4.2 -31   0.6 0.8 1.0  10 3
+box -19 0 -21  -15 1 -19.6  wood
+box -19.3 2.7 -21.8  -14.7 3 -18.8  awning nosolid
+box -19 1 -20.8  -15 1.5 -19.8  melon nosolid
+box 15 0 -21  19 1 -19.6  wood
+box 14.7 2.7 -21.8  19.3 3 -18.8  awning nosolid
+box 15 1 -20.8  19 1.5 -19.8  melon nosolid
+box -19 0 -41  -15 1 -39.6  wood
+box -19.3 2.7 -41.8  -14.7 3 -38.8  awning nosolid
+box -19 1 -40.8  -15 1.5 -39.8  melon nosolid
+box 15 0 -41  19 1 -39.6  wood
+box 14.7 2.7 -41.8  19.3 3 -38.8  awning nosolid
+box 15 1 -40.8  19 1.5 -39.8  melon nosolid
+box -9 0 -44  -5 1 -42.6  wood
+box -9.3 2.7 -44.8  -4.7 3 -41.8  awning nosolid
+box -9 1 -43.8  -5 1.5 -42.8  melon nosolid
+box 6 0 -44  10 1 -42.6  wood
+box 5.7 2.7 -44.8  10.3 3 -41.8  awning nosolid
+box 6 1 -43.8  10 1.5 -42.8  melon nosolid
+light  0 6 -20   1.0 0.9 0.6 16
+light -16 5 -40  1.0 0.8 0.5 14
+light  16 5 -40  1.0 0.8 0.5 14
+
+# --- callejon ---
+box -8 0 -87  -7 8 -50  whitewall
+box 7 0 -87  8 8 -50  whitewall
+box -8.6 7.8 -87  -6.4 8.3 -50  terracotta nosolid
+box 6.4 7.8 -87  8.6 8.3 -50  terracotta nosolid
+box -7 0 -64  -1.5 1.1 -62.6  terracotta
+box 1.5 0 -71  7 1.1 -69.6  terracotta
+box -7 3.4 -58  -6.5 3.9 -55.6  flower nosolid
+box 6.5 3.4 -58  7 3.9 -55.6  flower nosolid
+box -7 3.4 -66  -6.5 3.9 -63.6  flower nosolid
+box 6.5 3.4 -66  7 3.9 -63.6  flower nosolid
+box -7 3.4 -74  -6.5 3.9 -71.6  flower nosolid
+box 6.5 3.4 -74  7 3.9 -71.6  flower nosolid
+box -7 3.4 -82  -6.5 3.9 -79.6  flower nosolid
+box 6.5 3.4 -82  7 3.9 -79.6  flower nosolid
+light 0 5 -58  1.0 0.8 0.5 12
+light 0 5 -76  1.0 0.8 0.5 12
+checkpoint 0 0 -53 0
+
+# --- patio de la iglesia ---
+box -23 0 -131  -22 11 -83  whitewall
+box 22 0 -131  23 11 -83  whitewall
+box -23 0 -131  -7 11 -130  whitewall
+box 7 0 -131  23 11 -130  whitewall
+box -23 0 -84  -7 11 -83  whitewall
+box 7 0 -84  23 11 -83  whitewall
+box -23.4 10.8 -131.4  23.4 11.3 -129.8  terracotta nosolid
+box -23.4 10.8 -85.2  23.4 11.3 -83.6  terracotta nosolid
+box -23.4 10.8 -131.4  -21.8 11.3 -83.6  terracotta nosolid
+box 21.8 10.8 -131.4  23.4 11.3 -83.6  terracotta nosolid
+box -13 0 -97  -11 6 -95  whitewall
+box -13.3 6 -97.3  -10.7 6.5 -94.7  trim nosolid
+box -13 0 -109  -11 6 -107  whitewall
+box -13.3 6 -109.3  -10.7 6.5 -106.7  trim nosolid
+box -13 0 -121  -11 6 -119  whitewall
+box -13.3 6 -121.3  -10.7 6.5 -118.7  trim nosolid
+box 11 0 -97  13 6 -95  whitewall
+box 10.7 6 -97.3  13.3 6.5 -94.7  trim nosolid
+box 11 0 -109  13 6 -107  whitewall
+box 10.7 6 -109.3  13.3 6.5 -106.7  trim nosolid
+box 11 0 -121  13 6 -119  whitewall
+box 10.7 6 -121.3  13.3 6.5 -118.7  trim nosolid
+box -22 0 -124  -15 1.3 -114  cobble
+box 15 0 -124  22 1.3 -114  cobble
+box -22 0 -100  -17 2.9 -90  cobble
+box 17 0 -100  22 2.9 -90  cobble
+box -20 0 -111  -18 0.08 -109  pad nosolid
+jumppad -19 0 -110   13.5
+box 18 0 -111  20 0.08 -109  pad nosolid
+jumppad 19 0 -110   13.5
+box -6 0 -113  6 1 -111  wood
+box -1.5 0 -104  1.5 0.9 -101  whitewall
+box -8 0 -130.4  8 14 -130  whitewall nosolid
+box -3 0 -130.6  3 7 -130.4  door nosolid
+box -1.2 14 -130.6  1.2 18 -130.2  trim nosolid
+light 0 7 -100   1.0 0.85 0.55 16
+light -14 4 -118 1.0 0.7 0.4 12
+light 14 4 -118  1.0 0.7 0.4 12
+checkpoint 0 0 -87 0
+ammopack Escopeta -5 0.3 -86
+
+# --- corrales ---
+box -8 0 -150  -7 7 -127  stone_light
+box 7 0 -150  8 7 -127  stone_light
+box -8 0 -127  -7 7 -126  stone_light
+box 7 0 -127  8 7 -126  stone_light
+box -7 0.4 -132  -6.8 4 -131.8  iron nosolid
+box 6.8 0.4 -132  7 4 -131.8  iron nosolid
+box -7 0.4 -135  -6.8 4 -134.8  iron nosolid
+box 6.8 0.4 -135  7 4 -134.8  iron nosolid
+box -7 0.4 -138  -6.8 4 -137.8  iron nosolid
+box 6.8 0.4 -138  7 4 -137.8  iron nosolid
+box -7 0.4 -141  -6.8 4 -140.8  iron nosolid
+box 6.8 0.4 -141  7 4 -140.8  iron nosolid
+box -7 0.4 -144  -6.8 4 -143.8  iron nosolid
+box 6.8 0.4 -144  7 4 -143.8  iron nosolid
+box -7 0.4 -147  -6.8 4 -146.8  iron nosolid
+box 6.8 0.4 -147  7 4 -146.8  iron nosolid
+box -6.9 0 -140  -4.4 0.9 -137  hay
+box 4.4 0 -134  6.9 0.9 -131  hay
+light 0 4 -134  1.0 0.75 0.45 12
+light 0 4 -144  1.0 0.6  0.3 12
+checkpoint 0 0 -135 0
+ammopack Revolver -3 0.3 -143
+ammopack Escopeta  3 0.3 -143
+ammopack Revolver  0 0.3 -146
+
+# --- el ruedo ---
+box -30 0 -149  -7 6 -148  whitewall
+box 7 0 -149  30 6 -148  whitewall
+box -30 0 -203  -7 6 -202  whitewall
+box 7 0 -203  30 6 -202  whitewall
+box -7 5.2 -203  7 6 -202  whitewall
+box -29 0 -203  -28 6 -148  whitewall
+box 28 0 -203  29 6 -148  whitewall
+box -28.9 0 -202  -27.9 1.5 -149  barrera nosolid
+box 27.9 0 -202  28.9 1.5 -149  barrera nosolid
+box -29.2 5.9 -203.2  29.2 6.3 -201.8  trim nosolid
+box -29.2 5.9 -149.2  29.2 6.3 -147.8  trim nosolid
+box -29.2 5.9 -203.2  -27.8 6.3 -147.8  trim nosolid
+box 27.8 5.9 -203.2  29.2 6.3 -147.8  trim nosolid
+box 29 0 -203  32 6 -148  stone_light nosolid
+box -32 0 -203  -29 6 -148  stone_light nosolid
+box 29 6 -203  31.5 6.8 -148  crowd nosolid
+box -31.5 6 -203  -29 6.8 -148  crowd nosolid
+box -30 0 -206  30 6 -203  stone_light nosolid
+box -30 6 -205.5  30 6.8 -203  crowd nosolid
+box 32 0 -206  35 7.5 -145  stone_light nosolid
+box -35 0 -206  -32 7.5 -145  stone_light nosolid
+box 32 7.5 -206  34.5 8.3 -145  crowd nosolid
+box -34.5 7.5 -206  -32 8.3 -145  crowd nosolid
+box -33 0 -209  33 7.5 -206  stone_light nosolid
+box -33 7.5 -208.5  33 8.3 -206  crowd nosolid
+box 35 0 -209  38 9 -142  stone_light nosolid
+box -38 0 -209  -35 9 -142  stone_light nosolid
+box 35 9 -209  37.5 9.8 -142  crowd nosolid
+box -37.5 9 -209  -35 9.8 -142  crowd nosolid
+box -36 0 -212  36 9 -209  stone_light nosolid
+box -36 9 -211.5  36 9.8 -209  crowd nosolid
+box 38 0 -212  41 10.5 -139  stone_light nosolid
+box -41 0 -212  -38 10.5 -139  stone_light nosolid
+box 38 10.5 -212  40.5 11.3 -139  crowd nosolid
+box -40.5 10.5 -212  -38 11.3 -139  crowd nosolid
+box -39 0 -215  39 10.5 -212  stone_light nosolid
+box -39 10.5 -214.5  39 11.3 -212  crowd nosolid
+box 41 0 -215  44 12 -136  stone_light nosolid
+box -44 0 -215  -41 12 -136  stone_light nosolid
+box 41 12 -215  43.5 12.8 -136  crowd nosolid
+box -43.5 12 -215  -41 12.8 -136  crowd nosolid
+box -42 0 -218  42 12 -215  stone_light nosolid
+box -42 12 -217.5  42 12.8 -215  crowd nosolid
+box -13.2 0 -167.2  -10.8 5 -164.8  whitewall
+box -13.5 5 -167.5  -10.5 5.5 -164.5  trim nosolid
+box 10.8 0 -167.2  13.2 5 -164.8  whitewall
+box 10.5 5 -167.5  13.5 5.5 -164.5  trim nosolid
+box -13.2 0 -185.2  -10.8 5 -182.8  whitewall
+box -13.5 5 -185.5  -10.5 5.5 -182.5  trim nosolid
+box 10.8 0 -185.2  13.2 5 -182.8  whitewall
+box 10.5 5 -185.5  13.5 5.5 -182.5  trim nosolid
+light 0 7 -165   1.0 0.95 0.75 24
+light 0 7 -185   1.0 0.9 0.65 24
+light -20 4 -175 1.0 0.7 0.4 14
+light 20 4 -175  1.0 0.7 0.4 14
+ammopack Revolver -24 0.3 -154
+ammopack Escopeta  24 0.3 -154
+ammopack Escopeta -24 0.3 -196
+ammopack Revolver  24 0.3 -196
+
+# --- salida ---
+box -8 0 -219  -7 7 -201  stone_light
+box 7 0 -219  8 7 -201  stone_light
+box -8 0 -219  8 7 -218  stone_light
+box -7 0.01 -214  7 5 -213  trim nosolid
+light 0 4 -208  1.0 0.9 0.6 12
+flame 0 3 -214   1.0 0.75 0.3 8 4
+
+# --- rejas: nombre x0 y0 z0 x1 y1 z1 material [closed] ---
+gate g_plaza_in    -7 0 -13.8  7 6 -13.2   iron
+gate g_plaza_out   -6 0 -51.4  6 7 -50.8   iron closed
+gate g_calle_in    -7 0 -57.4  7 7 -56.8   iron
+gate g_calle_out   -7 0 -85.4  7 7 -84.8   iron closed
+gate g_patio_in    -7 0 -91.4  7 7 -90.8   iron
+gate g_patio_out   -7 0 -129.4 7 7 -128.8  iron closed
+gate g_ruedo_in    -7 0 -150.4 7 6 -149.8  iron
+gate g_ruedo_out   -7 0 -203 7 5.2 -202.3  iron closed
+
+# --- combates: encounter nombre area [lock=] [open=] [banner=] [boss=1]; foe oleada tipo x y z ---
+encounter plaza   -25 0 -49  25 9 -16   lock=g_plaza_in,g_plaza_out banner=PLAZA_DEL_MERCADO
+foe 1 novillo -14 0 -43
+foe 1 novillo 0 0 -46
+foe 1 novillo 14 0 -43
+foe 2 toro 0 0 -46
+foe 2 novillo -15 0 -42
+foe 2 novillo 15 0 -42
+
+encounter callejon  -6 0 -82  6 8 -60   lock=g_calle_in,g_calle_out banner=EL_CALLEJON
+foe 1 toro 0 0 -80
+foe 1 novillo -4 0 -82
+foe 1 novillo 4 0 -82
+
+encounter patio   -21 0 -127  21 10 -94   lock=g_patio_in,g_patio_out banner=PATIO_DE_LA_IGLESIA
+foe 1 novillo -8 0 -122
+foe 1 novillo -4 0 -124
+foe 1 novillo 4 0 -124
+foe 1 novillo 8 0 -122
+foe 2 toro -8 0 -120
+foe 2 toro 8 0 -120
+foe 3 toro 0 0 -124
+foe 3 novillo -8 0 -116
+foe 3 novillo 8 0 -116
+foe 3 novillo 0 0 -117
+
+encounter ruedo   -27 0 -200  27 9 -154   lock=g_ruedo_in,g_ruedo_out banner=EL_RUEDO boss=1
+foe 1 minotauro 0 0 -190
+
+# salida del nivel (solo se abre al derrotar al jefe)
+exit -5 0 -216  5 5 -208
